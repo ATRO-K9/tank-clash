@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  createGame, moveTank, tryFire, updateShells, updateEnemies, updateStatus,
+  createGame, driveTank, tryFire, updateShells, updateEnemies, updateStatus, updatePlayer,
   angleTo, MAP_HALF, MUZZLE,
 } from './logic.js';
 
@@ -368,7 +368,7 @@ const fmtTime = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Ma
 
 function updateHud() {
   const p = state.player;
-  $('hp-text').textContent = p.hp;
+  $('hp-text').textContent = Math.ceil(p.hp);
   const segsOn = Math.ceil(p.hp / 25);
   hpSegs.forEach((s, i) => s.classList.toggle('off', i >= segsOn));
   $('hp-segs').classList.toggle('low', p.hp <= 25);
@@ -423,7 +423,7 @@ function showResult(status) {
   $('st-shots').textContent = stats.shots;
   $('st-hits').textContent = stats.hits;
   $('st-acc').textContent = stats.shots ? Math.round((stats.hits / stats.shots) * 100) + '%' : '0%';
-  $('st-hp').textContent = state.player.hp;
+  $('st-hp').textContent = Math.ceil(state.player.hp);
   overlay.hidden = false;
   document.body.classList.remove('playing');
 }
@@ -440,9 +440,11 @@ function frame(now) {
   if (s.status === 'playing') {
     s.time += dt;
     const p = s.player;
-    const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    const turn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
-    moveTank(s, p, fwd, turn, dt);
+    // screen-style driving: W = up the screen, A = left, etc. The camera looks toward -z.
+    const ix = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    const iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+    driveTank(s, p, ix, iz, dt);
+    updatePlayer(s, dt);
 
     raycaster.setFromCamera(mouse, camera);
     if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) p.turret = angleTo(p.x, p.z, aimPoint.x, aimPoint.z);

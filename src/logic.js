@@ -7,14 +7,20 @@ export const TANK_RADIUS = 1.6;
 export const MAX_HP = 100;
 export const SHELL_SPEED = 32;
 export const SHELL_LIFE = 1.6;       // seconds
-export const SHELL_DAMAGE = 25;
+export const SHELL_DAMAGE = 35;      // player shell: enemy dies in 3 hits
+export const ENEMY_DAMAGE = 10;      // enemy shell: player survives 10 hits
 export const RELOAD_PLAYER = 0.6;
-export const RELOAD_ENEMY = 1.5;
+export const RELOAD_ENEMY = 2.2;
+export const REGEN_DELAY = 4;        // seconds without damage before armor repairs
+export const REGEN_RATE = 6;         // armor per second
+export const ENEMY_WAKE = [10, 0, 20]; // e1, e2, e3 join the fight at these times (seconds)
+export const ENEMY_SPREAD = 0.14;    // enemy aim wobble (radians)
 export const MUZZLE = 3.5;           // distance from tank center to barrel tip
-export const ENEMY_RANGE = 22;
+export const ENEMY_RANGE = 20;
 
-const PLAYER_SPEED = 9, PLAYER_TURN = 2.6;
-const ENEMY_SPEED = 5.5, ENEMY_TURN = 1.8, ENEMY_TURRET_TURN = 1.6;
+export const PLAYER_SPEED = 9;
+const PLAYER_TURN = 2.6, PLAYER_FACE_TURN = 7;
+const ENEMY_SPEED = 5, ENEMY_TURN = 1.8, ENEMY_TURRET_TURN = 1.1;
 
 // Small seeded random generator so games and tests are repeatable.
 function rng(seed) {
@@ -37,9 +43,9 @@ function makeTank(id, team, x, z, angle) {
   return {
     id, team, x, z, angle, turret: angle,
     hp: MAX_HP, maxHp: MAX_HP, alive: true,
-    lastFire: -Infinity,
+    lastFire: -Infinity, lastHit: -Infinity,
     reload: team === 'player' ? RELOAD_PLAYER : RELOAD_ENEMY,
-    ai: team === 'enemy' ? { tx: x, tz: z, retarget: 0, stuck: 0 } : null,
+    ai: team === 'enemy' ? { tx: x, tz: z, retarget: 0, stuck: 0, awake: false, wakeAt: 0 } : null,
   };
 }
 
@@ -68,7 +74,7 @@ function makeObstacles() {
 }
 
 export function createGame(seed = Date.now()) {
-  return {
+  const game = {
     rand: rng(seed),
     time: 0,
     status: 'playing',
@@ -82,6 +88,8 @@ export function createGame(seed = Date.now()) {
     shells: [],
     nextShellId: 1,
   };
+  game.enemies.forEach((e, i) => { e.ai.wakeAt = ENEMY_WAKE[i] ?? 0; });
+  return game;
 }
 
 const allTanks = s => [s.player, ...s.enemies];
@@ -123,9 +131,30 @@ export function moveTank(s, tank, forward, turn, dt) {
   const speed = isPlayer ? PLAYER_SPEED : ENEMY_SPEED;
   const tspeed = isPlayer ? PLAYER_TURN : ENEMY_TURN;
   tank.angle = wrap(tank.angle + turn * tspeed * dt);
+  return stepTo(s, tank,
+    tank.x + dirX(tank.angle) * forward * speed * dt,
+    tank.z + dirZ(tank.angle) * forward * speed * dt);
+}
+
+// Easy screen-style driving for the player: (ix, iz) is the wanted direction on the ground
+// (+x = screen right, -z = screen up). The tank moves that way at once and its body swings
+// round to face it, reversing instead of spinning when the wanted way is behind it.
+export function driveTank(s, tank, ix, iz, dt) {
+  if (!tank.alive) return false;
+  const len = Math.hypot(ix, iz);
+  if (len < 1e-6) return false;
+  const nx = ix / len, nz = iz / len;
+  const want = angleTo(0, 0, nx, nz);
+  let diff = wrap(want - tank.angle);
+  if (Math.abs(diff) > Math.PI / 2 + 0.2) diff = wrap(diff + Math.PI); // drive backwards
+  const step = PLAYER_FACE_TURN * dt;
+  tank.angle = wrap(tank.angle + Math.max(-step, Math.min(step, diff)));
+  return stepTo(s, tank, tank.x + nx * PLAYER_SPEED * dt, tank.z + nz * PLAYER_SPEED * dt);
+}
+
+// Move a tank toward (x, z), blocked by obstacles, other tanks and the map edge.
+function stepTo(s, tank, x, z) {
   const ox = tank.x, oz = tank.z;
-  let x = tank.x + dirX(tank.angle) * forward * speed * dt;
-  let z = tank.z + dirZ(tank.angle) * forward * speed * dt;
   // other tanks (alive or wrecks) block like rocks
   const others = allTanks(s).filter(t => t !== tank)
     .map(t => ({ type: 'rock', x: t.x, z: t.z, r: TANK_RADIUS }));
@@ -135,16 +164,17 @@ export function moveTank(s, tank, forward, turn, dt) {
   return Math.hypot(x - ox, z - oz) > 1e-4;
 }
 
-export function tryFire(s, tank, now) {
+export function tryFire(s, tank, now, spread = 0) {
   if (!tank.alive || s.status !== 'playing') return null;
   if (now - tank.lastFire < tank.reload) return null;
   tank.lastFire = now;
+  const a = tank.turret + (spread ? (s.rand() * 2 - 1) * spread : 0);
   const shell = {
     id: s.nextShellId++, owner: tank.id, team: tank.team,
     x: tank.x + dirX(tank.turret) * MUZZLE,
     z: tank.z + dirZ(tank.turret) * MUZZLE,
-    vx: dirX(tank.turret) * SHELL_SPEED,
-    vz: dirZ(tank.turret) * SHELL_SPEED,
+    vx: dirX(a) * SHELL_SPEED,
+    vz: dirZ(a) * SHELL_SPEED,
     life: SHELL_LIFE,
   };
   s.shells.push(shell);
@@ -178,7 +208,9 @@ export function updateShells(s, dt) {
       for (const t of allTanks(s)) {
         if (!t.alive || t.id === sh.owner || t.team === sh.team) continue;
         if (Math.hypot(sh.x - t.x, sh.z - t.z) < TANK_RADIUS) {
-          t.hp = Math.max(0, t.hp - SHELL_DAMAGE);
+          t.hp = Math.max(0, t.hp - (sh.team === 'player' ? SHELL_DAMAGE : ENEMY_DAMAGE));
+          t.lastHit = s.time;
+          if (t.ai) t.ai.awake = true; // a hit always wakes an enemy
           events.push({ type: 'hit', x: sh.x, z: sh.z, target: t });
           if (t.hp === 0) { t.alive = false; events.push({ type: 'kill', x: t.x, z: t.z, target: t }); }
           done = true; break;
@@ -208,6 +240,8 @@ export function updateEnemies(s, dt, now) {
     const ai = e.ai;
     const dist = Math.hypot(p.x - e.x, p.z - e.z);
     const engaged = p.alive && dist < ENEMY_RANGE;
+    if (!ai.awake && (s.time >= ai.wakeAt || engaged)) ai.awake = true;
+    if (!ai.awake) continue; // waiting for its turn
 
     // pick a new place to drive to
     ai.retarget -= dt;
@@ -241,8 +275,16 @@ export function updateEnemies(s, dt, now) {
     e.turret = wrap(e.turret + Math.max(-step, Math.min(step, tdiff)));
 
     if (engaged && Math.abs(tdiff) < 0.12 && lineOfSight(s, e.x, e.z, p.x, p.z)) {
-      tryFire(s, e, now);
+      tryFire(s, e, now, ENEMY_SPREAD);
     }
+  }
+}
+
+// Player armor slowly repairs after a few seconds without being hit.
+export function updatePlayer(s, dt) {
+  const p = s.player;
+  if (p.alive && p.hp < p.maxHp && s.time - p.lastHit >= REGEN_DELAY) {
+    p.hp = Math.min(p.maxHp, p.hp + REGEN_RATE * dt);
   }
 }
 
