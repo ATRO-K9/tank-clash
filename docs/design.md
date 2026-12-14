@@ -44,3 +44,9 @@ This is our own game. It does not copy any existing game's name, characters, art
 - Obstacles: concrete jersey barriers, shipping containers (blue, orange, green, red), round fuel tanks.
 - Modern battle tanks with angled armor, a long gun and side skirts. Player: sand camo with a glowing blue stripe. Enemies: grey with a glowing red stripe.
 - Modern UI: dark glass panels, segmented armor bar, reload bar, mission timer, enemy icons, minimap, crosshair with a reload ring, kill feed, red damage glow, and an end screen with stats and Restart.
+
+## Waves, enemy types, upgrades (added 2026-12-14)
+- 10 waves (lists in `WAVES` in src/logic.js); a boss on waves 5 and 10; beating wave 10 wins.
+- Enemy types: Scout (fast, weak), Trooper (normal), Heavy (slow, tough), Sniper (long range, accurate), Boss (huge, 3-shell spread).
+- After each wave: +30 armor, then pick 1 of 3 random upgrades (10 kinds, with level limits).
+- Enemies plan routes around cover (A* grid). One that hasn't seen the player for 15 s drives straight at them, so a wave can never stall.

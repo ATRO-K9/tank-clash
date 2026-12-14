@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   createGame, driveTank, tryFire, updateShells, updateEnemies, updateStatus, updatePlayer,
+  updateWave, chooseUpgrade, UPGRADES, WAVES, ENEMY_TYPES,
   angleTo, MAP_HALF, MUZZLE,
 } from './logic.js';
 
@@ -168,9 +169,20 @@ function eachMaterial(obj, fn) { obj.traverse(o => { if (o.isMesh) fn(o.material
 
 // Team look: player keeps the sand camo, enemy gets dark grey; glowing stripe in team colour.
 const ENEMY_PAINT = { hull: 0x6b737c, turret: 0x737b85, plate: 0x585f68 };
-function paintTank(obj, team) {
+// Each enemy type has its own paint and stripe colour.
+export const KIND_LOOK = {
+  scout:   { paint: 0x9a9a72, marker: 0xff9a2e },
+  trooper: { paint: 0x6b737c, marker: FOE },
+  heavy:   { paint: 0x3f444b, marker: FOE },
+  sniper:  { paint: 0x6e6658, marker: 0xb455ff },
+  boss:    { paint: 0x26282d, marker: 0xff1f5a },
+};
+function paintTank(obj, tank) {
+  const team = tank.team, look = KIND_LOOK[tank.kind];
   eachMaterial(obj, m => {
-    if (m.name === 'marker') { m.color.set(team === 'player' ? ALLY : FOE); m.emissive.set(team === 'player' ? ALLY : FOE); m.emissiveIntensity = 2.5; }
+    if (m.name === 'marker') { const c = team === 'player' ? ALLY : look.marker; m.color.set(c); m.emissive.set(c); m.emissiveIntensity = 2.5; }
+    else if (look && ['hull', 'turret'].includes(m.name)) m.color.setHex(look.paint);
+    else if (look && m.name === 'plate') m.color.setHex(look.paint).multiplyScalar(0.8);
     else if (team === 'enemy' && ENEMY_PAINT[m.name]) m.color.setHex(ENEMY_PAINT[m.name]);
     else if (team === 'enemy' && !models.tank_body) m.color.setHex(ENEMY_PAINT.hull);
   });
@@ -208,7 +220,8 @@ function makeTankView(tank) {
   const turretModel = spawn('tank_turret');
   turret.add(turretModel);
   root.add(body, turret);
-  paintTank(root, tank.team);
+  paintTank(root, tank);
+  root.scale.setScalar(tank.size || 1);
   // slim health bar facing the camera
   const bar = new THREE.Group();
   const mk = (w, h, color, opacity, order) => {
@@ -219,8 +232,9 @@ function makeTankView(tank) {
   const fg = mk(2.16, 0.14, tank.team === 'player' ? 0x4be38a : FOE, 1, 11);
   fg.position.z = 0.01;
   bar.add(bg, fg);
+  bar.scale.setScalar(Math.max(1, tank.size || 1));
   world.add(root, bar);
-  return { root, turret, turretModel, bar, fg, recoil: 0, dead: false };
+  return { root, turret, turretModel, bar, fg, recoil: 0, dead: false, barY: 3.0 * (tank.size || 1) };
 }
 
 function makeObstacleView(o) {
@@ -241,7 +255,7 @@ function newGame() {
   scene.add(world);
   state = createGame(Date.now());
   tankViews = new Map();
-  for (const t of [state.player, ...state.enemies]) tankViews.set(t.id, makeTankView(t));
+  syncTankViews();
   state.obstacles.forEach(makeObstacleView);
   shellViews = new Map();
   effects = [];
@@ -250,9 +264,64 @@ function newGame() {
   overlay.hidden = true;
   document.body.classList.add('playing');
   feed.replaceChildren();
-  enemyIcons.replaceChildren(...state.enemies.map(() => document.createElement('i')));
+  upgradeEl.hidden = true;
+  onWaveStart();
   lastStatus = 'playing';
   camera.position.copy(new THREE.Vector3(state.player.x, 0, state.player.z).add(CAM_OFFSET));
+  updateHud();
+}
+
+// Add views for new tanks; remove views of tanks that are gone (old wrecks after a wave).
+function syncTankViews() {
+  const ids = new Set();
+  for (const t of [state.player, ...state.enemies]) {
+    ids.add(t.id);
+    if (!tankViews.has(t.id)) tankViews.set(t.id, makeTankView(t));
+  }
+  for (const [id, v] of tankViews) if (!ids.has(id)) {
+    world.remove(v.root, v.bar);
+    eachMaterial(v.root, m => m.dispose());
+    tankViews.delete(id);
+  }
+}
+
+// ---------- waves and upgrades UI ----------
+function onWaveStart() {
+  syncTankViews();
+  enemyIcons.replaceChildren(...state.enemies.map(e => {
+    const i = document.createElement('i'); i.className = 'k-' + e.kind; i.title = ENEMY_TYPES[e.kind].name; return i;
+  }));
+  const counts = {};
+  for (const e of state.enemies) counts[e.kind] = (counts[e.kind] || 0) + 1;
+  const list = Object.entries(counts).map(([k, n]) => `${n} ${ENEMY_TYPES[k].name}${n > 1 ? 's' : ''}`).join(' · ');
+  const boss = state.enemies.some(e => e.kind === 'boss');
+  bannerEl.innerHTML = `<small>${state.wave === WAVES.length ? 'FINAL WAVE' : boss ? 'BOSS WAVE' : 'INCOMING'}</small>WAVE ${state.wave}<span>${list}</span>`;
+  bannerEl.classList.toggle('boss', boss);
+  bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
+  document.body.classList.add('playing');
+}
+
+function showUpgrades() {
+  document.body.classList.remove('playing');
+  mouseDown = false;
+  $('upgrade-tag').textContent = `WAVE ${state.wave} CLEARED · +${Math.round(30)} ARMOR`;
+  $('cards').replaceChildren(...state.offer.map((id, i) => {
+    const u = UPGRADES.find(x => x.id === id);
+    const lvl = (state.upgrades[id] || 0);
+    const b = document.createElement('button');
+    b.className = 'card-up';
+    b.innerHTML = `<kbd>${i + 1}</kbd><b>${u.name}</b><span>${u.desc}</span><em>${u.max < 99 ? `Level ${lvl} → ${lvl + 1} of ${u.max}` : 'Instant'}</em>`;
+    b.addEventListener('click', () => pickUpgrade(id));
+    return b;
+  }));
+  upgradeEl.hidden = false;
+}
+
+function pickUpgrade(id) {
+  if (!chooseUpgrade(state, id)) return;
+  upgradeEl.hidden = true;
+  toast(UPGRADES.find(u => u.id === id).name.toUpperCase(), 'UPGRADED');
+  onWaveStart();
   updateHud();
 }
 
@@ -295,7 +364,8 @@ function dust(x, z) {
   fireball(x, 0.9, z, 0.5, 0xffd890);
 }
 function muzzleFlash(tank) {
-  const x = tank.x + Math.cos(tank.turret) * (MUZZLE + 0.1), z = tank.z - Math.sin(tank.turret) * (MUZZLE + 0.1);
+  const m = MUZZLE * (tank.size || 1) + 0.1;
+  const x = tank.x + Math.cos(tank.turret) * m, z = tank.z - Math.sin(tank.turret) * m;
   fireball(x, 1.21, z, 0.55, 0xfff0a0);
   smoke(x, 1.2, z, 0.6, 0.6, 0, 0.55);
   tankViews.get(tank.id).recoil = 1;
@@ -332,6 +402,8 @@ const keys = new Set();
 addEventListener('keydown', e => {
   keys.add(e.code);
   if (e.code === 'KeyR' && state) newGame();
+  const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
+  if (n >= 0 && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mouseDown = false; });
@@ -357,6 +429,7 @@ const aimPoint = new THREE.Vector3();
 // ---------- HUD ----------
 const $ = id => document.getElementById(id);
 const overlay = $('overlay'), feed = $('feed'), enemyIcons = $('enemy-icons');
+const upgradeEl = $('upgrade'), bannerEl = $('banner');
 const hpSegs = [...$('hp-segs').children];
 const damageEl = $('damage');
 const minimap = $('minimap'), mm = minimap.getContext('2d');
@@ -376,7 +449,8 @@ function updateHud() {
   $('reload-fill').style.width = (r * 100) + '%';
   $('reload-fill').classList.toggle('ready', r >= 1);
   crosshair.style.setProperty('--p', r);
-  $('timer').textContent = fmtTime(state.time);
+  $('wave').textContent = `${state.wave}/${WAVES.length}`;
+  $('score').textContent = state.score.toLocaleString();
   const alive = state.enemies.filter(e => e.alive).length;
   $('enemy-count').textContent = alive;
   state.enemies.forEach((e, i) => enemyIcons.children[i]?.classList.toggle('dead', !e.alive));
@@ -420,10 +494,10 @@ function showResult(status) {
   $('result-tag').textContent = won ? 'MISSION COMPLETE' : 'MISSION FAILED';
   $('result').textContent = won ? 'VICTORY' : 'DEFEATED';
   $('st-time').textContent = fmtTime(state.time);
-  $('st-shots').textContent = stats.shots;
-  $('st-hits').textContent = stats.hits;
   $('st-acc').textContent = stats.shots ? Math.round((stats.hits / stats.shots) * 100) + '%' : '0%';
-  $('st-hp').textContent = Math.ceil(state.player.hp);
+  $('st-wave').textContent = `${state.wave}/${WAVES.length}`;
+  $('st-score').textContent = state.score.toLocaleString();
+  $('st-kills').textContent = state.kills;
   overlay.hidden = false;
   document.body.classList.remove('playing');
 }
@@ -437,7 +511,7 @@ function frame(now) {
   const dt = Math.min(timer.getDelta(), 0.05);
   const s = state;
 
-  if (s.status === 'playing') {
+  if (s.status === 'playing' && s.phase === 'fight') {
     s.time += dt;
     const p = s.player;
     // screen-style driving: W = up the screen, A = left, etc. The camera looks toward -z.
@@ -460,15 +534,17 @@ function frame(now) {
         if (ev.target.team === 'enemy') { stats.hits++; hitFlash = 0.12; }
         else { damageFlash = 1; shake = Math.max(shake, 0.5); }
       } else if (ev.type === 'wall') dust(ev.x, ev.z);
+      else if (ev.type === 'blast') fireball(ev.x, 1, ev.z, ev.radius, 0xff7a22);
       else if (ev.type === 'kill') {
         explosion(ev.x, ev.z, true);
         wreck(tankViews.get(ev.target.id));
         shake = Math.max(shake, 0.8);
-        if (ev.target.team === 'enemy') toast('ENEMY DESTROYED', '+100');
+        if (ev.target.team === 'enemy') toast(`${ENEMY_TYPES[ev.target.kind].name.toUpperCase()} DESTROYED`, '+' + ev.target.score);
         else toast('YOUR TANK WAS DESTROYED', '', true);
       }
     }
     updateStatus(s);
+    if (updateWave(s) === 'cleared') { toast(`WAVE ${s.wave} CLEARED`, '+30 ARMOR'); setTimeout(() => { if (state === s && s.phase === 'upgrade') showUpgrades(); }, 1200); }
     updateHud();
   }
 
@@ -480,11 +556,12 @@ function frame(now) {
     if (!v.dead) v.turret.rotation.y = t.turret - t.angle;
     v.recoil = Math.max(0, v.recoil - dt * 6);
     v.turretModel.position.x = -0.25 * v.recoil;
-    v.bar.position.set(t.x, 3.0, t.z);
+    v.bar.position.set(t.x, v.barY, t.z);
     v.bar.quaternion.copy(camera.quaternion);
     const f = t.hp / t.maxHp;
     v.fg.scale.x = Math.max(0.001, f);
     v.fg.position.x = -1.08 * (1 - f);
+    v.bar.visible = !v.dead;
   }
   // shells (tracers)
   const live = new Set();

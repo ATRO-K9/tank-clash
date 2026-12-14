@@ -39,9 +39,10 @@ body.playing canvas, body.playing { cursor: none; }
 #reload-fill { height: 100%; width: 100%; background: var(--ally); }
 #reload-fill.ready { box-shadow: 0 0 8px var(--ally); }
 
-#timer-card { padding: 10px 22px; text-align: center; display: flex; flex-direction: column; gap: 4px; }
-#enemy-card { width: 220px; padding: 14px 16px; border-right: 3px solid var(--enemy); }
-#enemy-icons { display: flex; gap: 8px; margin-top: 10px; }
+#timer-card { padding: 10px 22px; display: flex; gap: 26px; text-align: center; }
+#timer-card > div { display: flex; flex-direction: column; gap: 4px; min-width: 70px; }
+#enemy-card { width: 260px; padding: 14px 16px; border-right: 3px solid var(--enemy); }
+#enemy-icons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 #enemy-icons i { width: 30px; height: 18px; border-radius: 4px; background: var(--enemy); opacity: .9;
   clip-path: polygon(0 45%, 18% 45%, 18% 20%, 62% 20%, 62% 38%, 100% 38%, 100% 52%, 62% 52%, 62% 60%, 100% 60%, 92% 100%, 8% 100%, 0 60%); transition: opacity .3s, background .3s; }
 #enemy-icons i.dead { background: #555d66; opacity: .5; }
@@ -102,3 +103,34 @@ body.playing #crosshair { display: block; }
 @keyframes pop { from { transform: scale(.9); opacity: 0; } }
 @keyframes feedIn { from { transform: translateX(30px); opacity: 0; } }
 @keyframes feedOut { to { opacity: 0; transform: translateX(20px); } }
+
+/* enemy type icons */
+#enemy-icons i.k-scout { background: #ff9a2e; transform: scale(.8); }
+#enemy-icons i.k-heavy { background: #ff4d3d; transform: scale(1.15); }
+#enemy-icons i.k-sniper { background: #b455ff; }
+#enemy-icons i.k-boss { background: #ff1f5a; transform: scale(1.4); margin: 0 6px; }
+#enemy-icons i.dead { background: #555d66 !important; opacity: .45; }
+
+/* wave banner */
+#banner { position: fixed; top: 26%; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; opacity: 0;
+  font-size: 64px; font-weight: 800; letter-spacing: 10px; text-shadow: 0 4px 30px rgba(0,0,0,.6); }
+#banner small { display: block; font-size: 14px; letter-spacing: 6px; color: var(--ally); font-weight: 700; }
+#banner span { display: block; font-size: 15px; letter-spacing: 2px; font-weight: 600; color: var(--text); opacity: .85; margin-top: 6px; }
+#banner.boss small { color: var(--enemy); }
+#banner.show { animation: banner 2.8s ease-out forwards; }
+@keyframes banner { 0% { opacity: 0; transform: translateX(-50%) scale(1.2); } 12% { opacity: 1; transform: translateX(-50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
+
+/* upgrade picker */
+#upgrade { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(6, 9, 12, .5); backdrop-filter: blur(3px); z-index: 4; animation: fade .3s; }
+#upgrade[hidden] { display: none; }
+.modal.wide { min-width: 720px; }
+.modal h2 { margin: 6px 0 22px; font-size: 30px; letter-spacing: 3px; }
+#cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.card-up { position: relative; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; text-align: left; padding: 20px 18px 16px; cursor: pointer;
+  background: linear-gradient(160deg, rgba(53,208,255,.10), rgba(255,255,255,.02)); border: 1px solid var(--line); border-radius: 14px; color: var(--text); font-family: var(--font);
+  transition: transform .12s, border-color .15s, box-shadow .15s; }
+.card-up:hover { transform: translateY(-4px); border-color: var(--ally); box-shadow: 0 10px 30px rgba(53,208,255,.25); }
+.card-up kbd { position: absolute; top: 12px; right: 12px; }
+.card-up b { font-size: 19px; }
+.card-up span { font-size: 14px; color: #c5d0db; line-height: 1.35; }
+.card-up em { font-style: normal; font-size: 11px; letter-spacing: 1.5px; color: var(--ally); font-weight: 700; text-transform: uppercase; }
