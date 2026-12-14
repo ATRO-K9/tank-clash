@@ -75,7 +75,6 @@
 
   <div id="stick-l" class="stick"><i></i><span>MOVE</span></div>
   <div id="stick-r" class="stick"><i></i><span>AIM · FIRE</span></div>
-  <div id="touch-hint"><span>Left thumb: drive</span><span>Right thumb: aim + fire</span></div>
   <button id="btn-od">OVER<br>DRIVE</button>
 
   <div id="crosshair"><div class="ring"></div><div class="dot"></div></div>
@@ -141,6 +140,20 @@
     </div>
   </div>
 
+  <div id="rotate"><div class="phone-icon"></div><b>Turn your phone sideways</b><span>This game plays in landscape</span></div>
+  <div id="err" hidden><b>Something went wrong</b><pre id="err-msg"></pre><button onclick="location.reload()">Reload</button></div>
+  <script>
+    // Show load errors on screen (phones have no console), so they can be reported.
+    window.__showError = function (msg, tapReload) {
+      var box = document.getElementById('err');
+      document.getElementById('err-msg').textContent = String(msg).slice(0, 600);
+      box.hidden = false;
+      if (tapReload) box.onclick = function () { location.reload(); };
+    };
+    addEventListener('error', function (e) { if (!window.__game) __showError((e.message || 'Error') + (e.filename ? '\n' + e.filename.split('/').pop() + ':' + e.lineno : '')); });
+    addEventListener('unhandledrejection', function (e) { if (!window.__game) __showError(e.reason && (e.reason.stack || e.reason.message) || e.reason); });
+    setTimeout(function () { if (!window.__game) __showError('The game is taking too long to load.\nCheck the Wi-Fi connection, then press Reload.'); }, 30000);
+  </script>
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -73,11 +73,28 @@ const ALLY = 0x35d0ff, FOE = 0xff3b30;
 const CONTAINER_COLORS = [0x2f6db5, 0xd2622a, 0x3f8f4f, 0xb83b3b];
 
 // ---------- renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
 // phones and tablets: touch controls and a lighter renderer
 const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 if (TOUCH) document.body.classList.add('touch');
+// try the best settings first, then safer ones (some phone GPUs refuse the first)
+function makeRenderer() {
+  const tries = [
+    { antialias: !TOUCH, powerPreference: 'high-performance' },
+    { antialias: false, powerPreference: 'default' },
+    { antialias: false, powerPreference: 'low-power', precision: 'mediump', failIfMajorPerformanceCaveat: false },
+  ];
+  let last;
+  for (const opts of tries) {
+    try { return new THREE.WebGLRenderer(opts); } catch (e) { last = e; console.warn('WebGL setup failed with', opts, e); }
+  }
+  throw new Error('3D graphics (WebGL) are not available in this browser. ' + (last?.message || ''));
+}
+const renderer = makeRenderer();
 renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
+renderer.domElement.addEventListener('webglcontextlost', e => {
+  e.preventDefault();
+  window.__showError?.('The phone reset the 3D graphics (out of memory). Tap to reload.', true);
+});
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -117,7 +134,8 @@ function noise(g, w, h, n, colors, size = 2) {
   }
 }
 function baseGroundTexture() {
-  const S = 2048, U = S / (MAP_HALF * 2); // pixels per world unit
+  const S = TOUCH ? 1024 : 2048, U = S / (MAP_HALF * 2); // pixels per world unit
+  const N = TOUCH ? 0.3 : 1; // fewer specks on the smaller phone texture
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d');
   const px = x => (x + MAP_HALF) * U;
@@ -127,7 +145,7 @@ function baseGroundTexture() {
     g.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
     g.fillRect(i * 5 * U, j * 5 * U, 5 * U, 5 * U);
   }
-  noise(g, S, S, 60000, ['#7d8184', '#909497', '#878b8e', '#6f7376'], 2);
+  noise(g, S, S, 60000 * N, ['#7d8184', '#909497', '#878b8e', '#6f7376'], 2);
   // slab seams
   g.strokeStyle = 'rgba(40,44,48,.55)'; g.lineWidth = 3;
   for (let k = 0; k <= 12; k++) {
@@ -150,7 +168,7 @@ function baseGroundTexture() {
   road(-MAP_HALF, 10, MAP_HALF, 16);
   g.save();
   g.beginPath(); g.rect(px(-4), 0, 8 * U, S); g.rect(0, px(10), S, 6 * U); g.clip();
-  noise(g, S, S, 50000, ['#34383c', '#44484c', '#2e3135', '#4a4e52'], 2);
+  noise(g, S, S, 50000 * N, ['#34383c', '#44484c', '#2e3135', '#4a4e52'], 2);
   g.restore();
   // road lines
   g.fillStyle = 'rgba(235,235,230,.85)';
@@ -564,6 +582,17 @@ const sticks = {
   move: { el: document.getElementById('stick-l'), id: null, ox: 0, oy: 0, x: 0, y: 0 },
   aim:  { el: document.getElementById('stick-r'), id: null, ox: 0, oy: 0, x: 0, y: 0 },
 };
+// where the sticks rest when no thumb is on them (bottom corners, like a mobile game)
+function stickHome() {
+  const pad = Math.min(130, Math.max(95, innerHeight * 0.27));
+  for (const [st, x] of [[sticks.move, pad + 10], [sticks.aim, innerWidth - pad - 10]]) {
+    if (st.id !== null) continue;
+    st.el.style.left = x + 'px'; st.el.style.top = (innerHeight - pad) + 'px';
+    st.el.querySelector('i').style.transform = '';
+  }
+}
+stickHome();
+addEventListener('resize', stickHome);
 function stickSet(st, cx, cy) {
   let dx = cx - st.ox, dy = cy - st.oy;
   const d = Math.hypot(dx, dy);
@@ -574,7 +603,10 @@ function stickSet(st, cx, cy) {
 renderer.domElement.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'touch' || paused) return;
   e.preventDefault();
-  if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => screen.orientation?.lock?.('landscape').catch(() => {})).catch(() => {});
+  }
   const st = e.clientX < innerWidth / 2 ? sticks.move : sticks.aim;
   if (st.id !== null) return;
   st.id = e.pointerId; st.ox = e.clientX; st.oy = e.clientY;
@@ -589,6 +621,7 @@ function stickEnd(e) {
   for (const st of Object.values(sticks)) if (st.id === e.pointerId) {
     st.id = null; st.x = st.y = 0; st.el.classList.remove('on');
   }
+  stickHome();
 }
 addEventListener('pointerup', stickEnd);
 addEventListener('pointercancel', stickEnd);
@@ -633,6 +666,7 @@ function togglePause(on = !paused) {
   pauseEl.hidden = !on;
   mouseDown = false; keys.clear();
   for (const st of Object.values(sticks)) { st.id = null; st.x = st.y = 0; st.el.classList.remove('on'); }
+  stickHome();
   document.body.classList.toggle('playing', !on && canPause());
   syncSettingsUi();
 }
