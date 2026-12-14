@@ -8,6 +8,7 @@ import { createDuel, stepDuel, snapshot, packEvents } from './src/duel.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8080;
+const PUBLIC = ['index.html', 'manifest.webmanifest', 'src', 'assets', 'icons', 'node_modules/three/build', 'node_modules/three/examples/jsm'];
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json',
@@ -17,7 +18,9 @@ const TYPES = {
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.normalize(path.join(ROOT, urlPath === '/' ? 'index.html' : urlPath));
-  if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
+  // only the game's own files are public (never server code, settings or .git)
+  const rel = path.relative(ROOT, file).split(path.sep).join('/');
+  if (!PUBLIC.some(p => rel === p || rel.startsWith(p + '/'))) { res.writeHead(404).end('Not found'); return; }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404).end('Not found'); return; }
     // no-cache: phones always get the newest version of the game files

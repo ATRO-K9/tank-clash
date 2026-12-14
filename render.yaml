@@ -1,0 +1,10 @@
+# Render.com setup: one free web service that serves the game and runs online 1v1 matches.
+services:
+  - type: web
+    name: tank-clash
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: true

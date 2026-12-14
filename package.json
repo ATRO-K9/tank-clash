@@ -1,5 +1,5 @@
 {
-  "name": "game.lk",
+  "name": "tank-clash",
   "version": "1.0.0",
   "main": "index.js",
   "directories": {
@@ -18,5 +18,6 @@
     "three": "^0.187.0",
     "ws": "^8.23.2"
   },
-  "type": "module"
+  "type": "module",
+  "engines": { "node": ">=22" }
 }
