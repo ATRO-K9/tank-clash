@@ -161,12 +161,12 @@ body.od #damage { opacity: 1 !important; background: radial-gradient(ellipse at 
 /* ---------- floating numbers ---------- */
 .pop { position: fixed; transform: translate(-50%, -50%); pointer-events: none; z-index: 7;
   font: 900 20px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 #000, 0 0 8px rgba(0,0,0,.6);
-  animation: pop .9s ease-out forwards; }
+  animation: floatpop .9s ease-out forwards; }
 .pop.crit { color: #ffe14a; font-size: 30px; }
 .pop.hurt { color: #ff5a4a; }
 .pop.score { color: #7dffb0; font-size: 26px; }
 .pop.pick { color: #35d0ff; font-size: 18px; letter-spacing: .1em; }
-@keyframes pop { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.4); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.3); } 30% { transform: translate(-50%, -80%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -220%) scale(.9); } }
+@keyframes floatpop { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.4); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.3); } 30% { transform: translate(-50%, -80%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -220%) scale(.9); } }
 
 /* ---------- card rarity ---------- */
 .card-up { position: relative; }
@@ -214,3 +214,53 @@ body.od #damage { opacity: 1 !important; background: radial-gradient(ellipse at 
 .pop.armor { color: #9aa4ae; font-size: 15px; }
 #enemy-icons i.k-mortar { background: #ffe14a; }
 #enemy-icons i.k-medic { background: #4be38a; }
+
+/* ---------- touch / phone ---------- */
+html, body { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.stick, #btn-od, #touch-hint { display: none; }
+body.touch #crosshair, body.touch #help { display: none !important; }
+body.touch .stick { display: block; position: fixed; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.25); background: rgba(14,19,26,.25); pointer-events: none; opacity: 0; transition: opacity .15s; z-index: 8; }
+body.touch .stick.on { opacity: 1; }
+.stick i { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 0 16px rgba(53,208,255,.5); }
+#stick-r i { background: rgba(255,90,61,.7); box-shadow: 0 0 16px rgba(255,90,61,.6); }
+.stick span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 6px; font: 700 10px system-ui, sans-serif; letter-spacing: .15em; color: rgba(255,255,255,.6); white-space: nowrap; }
+body.touch.playing #touch-hint { display: flex; position: fixed; bottom: 14px; left: 0; right: 0; justify-content: space-between; padding: 0 8%; pointer-events: none;
+  font: 700 12px system-ui, sans-serif; letter-spacing: .1em; color: rgba(255,255,255,.45); text-transform: uppercase; }
+body.touch.playing #btn-od { display: block; position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: 38%; width: 70px; height: 70px; border-radius: 50%;
+  border: 2px solid rgba(53,208,255,.4); color: rgba(255,255,255,.5); font: 900 10px/1.1 system-ui, sans-serif; letter-spacing: .08em; z-index: 9;
+  background: conic-gradient(rgba(53,208,255,.45) var(--p, 0%), rgba(14,19,26,.55) 0); }
+body.touch.playing #btn-od.ready { color: #fff; border-color: #35d0ff; background: #1fa8e0; box-shadow: 0 0 24px #35d0ff; animation: odpulse .5s infinite alternate; }
+
+/* small screens: compact HUD */
+@media (max-width: 900px), (max-height: 500px) {
+  #hud { top: 8px; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); gap: 6px; }
+  #player-card, #enemy-card { width: 170px; padding: 8px 10px; }
+  #player-card .row.small .label, #od-card kbd { font-size: 9px; }
+  #timer-card { padding: 6px 12px; gap: 12px; }
+  #timer-card > div { min-width: 44px; }
+  .value { font-size: 18px !important; }
+  #enemy-icons i { transform: scale(.7); margin: -2px; }
+  #minimap-card { right: auto; left: 50%; transform: translateX(-50%); top: auto; bottom: 8px; padding: 4px; opacity: .8; }
+  #minimap { width: 90px; height: 90px; }
+  #feed { top: 96px; right: 8px; transform: scale(.8); transform-origin: top right; }
+  #combo { right: 14px; top: 34%; }
+  #combo b { font-size: 40px; }
+  #combo span { font-size: 12px; }
+  #banner { top: 16%; zoom: .65; }
+  #buffs { bottom: 110px; }
+  .modal { min-width: 0; max-width: 94vw; max-height: 92vh; overflow-y: auto; padding: 18px 20px !important; }
+  .modal h1 { font-size: 34px !important; }
+  #cards { gap: 8px !important; }
+  .card-up { padding: 12px 10px !important; }
+  .card-up span { font-size: 12px; }
+  #pause .modal { width: min(380px, 92vw); }
+  .pop { font-size: 16px; }
+  .pop.crit { font-size: 22px; }
+}
+@media (max-width: 600px) {
+  #cards { grid-template-columns: 1fr; }
+  #player-card, #enemy-card { width: 120px; }
+  #timer-card { gap: 8px; padding: 4px 8px; }
+}
+body.touch #od-card kbd { display: none; }

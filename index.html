@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0e131a">
   <title>Tank Clash</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="src/style.css">
@@ -68,6 +72,11 @@
     <span><kbd>Esc</kbd> Pause</span>
     <span><kbd>R</kbd> Restart</span>
   </div>
+
+  <div id="stick-l" class="stick"><i></i><span>MOVE</span></div>
+  <div id="stick-r" class="stick"><i></i><span>AIM · FIRE</span></div>
+  <div id="touch-hint"><span>Left thumb: drive</span><span>Right thumb: aim + fire</span></div>
+  <button id="btn-od">OVER<br>DRIVE</button>
 
   <div id="crosshair"><div class="ring"></div><div class="dot"></div></div>
   <div id="damage"></div>

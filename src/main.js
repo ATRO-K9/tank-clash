@@ -74,7 +74,10 @@ const CONTAINER_COLORS = [0x2f6db5, 0xd2622a, 0x3f8f4f, 0xb83b3b];
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+// phones and tablets: touch controls and a lighter renderer
+const TOUCH = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+if (TOUCH) document.body.classList.add('touch');
+renderer.setPixelRatio(Math.min(devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -87,12 +90,21 @@ scene.background = new THREE.Color(0xb7c7d3);
 scene.fog = new THREE.Fog(0xb7c7d3, 55, 115);
 
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 300);
+// keep the same side-to-side view on narrow (portrait) screens by widening the lens
+function fitCamera() {
+  const aspect = innerWidth / innerHeight;
+  camera.aspect = aspect;
+  const half = Math.tan(THREE.MathUtils.degToRad(19));
+  camera.fov = aspect >= 1.4 ? 38 : Math.min(80, THREE.MathUtils.radToDeg(2 * Math.atan(half * 1.4 / aspect)));
+  camera.updateProjectionMatrix();
+}
+fitCamera();
 const CAM_OFFSET = new THREE.Vector3(0, 32, 25);
 
 scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x40444a, 1.3));
 const sun = new THREE.DirectionalLight(0xfff0dc, 2.8);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(TOUCH ? 1024 : 2048, TOUCH ? 1024 : 2048);
 sun.shadow.bias = -0.0005;
 Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, near: 1, far: 140 });
 scene.add(sun, sun.target);
@@ -527,12 +539,7 @@ addEventListener('keydown', e => {
   if ((e.code === 'Escape' || e.code === 'KeyP') && state) { togglePause(); return; }
   if (paused) return;
   if (e.code === 'KeyR' && state) newGame();
-  if ((e.code === 'Space' || e.code === 'KeyE') && state && activateOverdrive(state)) {
-    sfx.overdrive(); shake = Math.max(shake, 1); slowMo = 0.35;
-    const p = state.player;
-    shockwave(p.x, p.z, 9, ALLY); debris(p.x, p.z, 20, ALLY);
-    toast('OVERDRIVE', 'ACTIVE');
-  }
+  if (e.code === 'Space' || e.code === 'KeyE') useOverdrive();
   if (e.code === 'Space') e.preventDefault();
   const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
   if (n >= 0 && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
@@ -542,7 +549,60 @@ addEventListener('blur', () => { keys.clear(); mouseDown = false; if (state && !
 let mouseDown = false;
 const mouse = new THREE.Vector2();
 const crosshair = document.getElementById('crosshair');
-renderer.domElement.addEventListener('pointerdown', e => { audio(); if (e.button === 0) mouseDown = true; });
+function useOverdrive() {
+  if (!state || paused || !activateOverdrive(state)) return;
+  sfx.overdrive(); shake = Math.max(shake, 1); slowMo = 0.35;
+  const p = state.player;
+  shockwave(p.x, p.z, 9, ALLY); debris(p.x, p.z, 20, ALLY);
+  toast('OVERDRIVE', 'ACTIVE');
+}
+renderer.domElement.addEventListener('pointerdown', e => { audio(); if (e.button === 0 && e.pointerType === 'mouse') mouseDown = true; });
+
+// ---------- touch: two floating sticks (left half = drive, right half = aim + fire) ----------
+const STICK_R = 60;
+const sticks = {
+  move: { el: document.getElementById('stick-l'), id: null, ox: 0, oy: 0, x: 0, y: 0 },
+  aim:  { el: document.getElementById('stick-r'), id: null, ox: 0, oy: 0, x: 0, y: 0 },
+};
+function stickSet(st, cx, cy) {
+  let dx = cx - st.ox, dy = cy - st.oy;
+  const d = Math.hypot(dx, dy);
+  if (d > STICK_R) { dx *= STICK_R / d; dy *= STICK_R / d; }
+  st.x = dx / STICK_R; st.y = dy / STICK_R;
+  st.el.querySelector('i').style.transform = `translate(${dx}px, ${dy}px)`;
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch' || paused) return;
+  e.preventDefault();
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  const st = e.clientX < innerWidth / 2 ? sticks.move : sticks.aim;
+  if (st.id !== null) return;
+  st.id = e.pointerId; st.ox = e.clientX; st.oy = e.clientY;
+  st.el.style.left = e.clientX + 'px'; st.el.style.top = e.clientY + 'px';
+  st.el.classList.add('on');
+  stickSet(st, e.clientX, e.clientY);
+});
+addEventListener('pointermove', e => {
+  for (const st of Object.values(sticks)) if (st.id === e.pointerId) stickSet(st, e.clientX, e.clientY);
+});
+function stickEnd(e) {
+  for (const st of Object.values(sticks)) if (st.id === e.pointerId) {
+    st.id = null; st.x = st.y = 0; st.el.classList.remove('on');
+  }
+}
+addEventListener('pointerup', stickEnd);
+addEventListener('pointercancel', stickEnd);
+document.getElementById('btn-od').addEventListener('pointerdown', e => { e.preventDefault(); audio(); useOverdrive(); });
+// light aim help for thumbs: lock on to an enemy close to where the stick points
+function assistAim(p, a) {
+  let best = null, bd = 0.32;
+  for (const e of state.enemies) {
+    if (!e.alive || !e.ai.awake || Math.hypot(e.x - p.x, e.z - p.z) > 30) continue;
+    const d = Math.abs(Math.atan2(Math.sin(angleTo(p.x, p.z, e.x, e.z) - a), Math.cos(angleTo(p.x, p.z, e.x, e.z) - a)));
+    if (d < bd) { bd = d; best = e; }
+  }
+  return best ? angleTo(p.x, p.z, best.x, best.z) : a;
+}
 addEventListener('pointerup', e => { if (e.button === 0) mouseDown = false; });
 addEventListener('pointermove', e => {
   mouse.x = (e.clientX / innerWidth) * 2 - 1;
@@ -551,7 +611,7 @@ addEventListener('pointermove', e => {
 });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  fitCamera();
   renderer.setSize(innerWidth, innerHeight);
 });
 const raycaster = new THREE.Raycaster();
@@ -572,6 +632,7 @@ function togglePause(on = !paused) {
   paused = on;
   pauseEl.hidden = !on;
   mouseDown = false; keys.clear();
+  for (const st of Object.values(sticks)) { st.id = null; st.x = st.y = 0; st.el.classList.remove('on'); }
   document.body.classList.toggle('playing', !on && canPause());
   syncSettingsUi();
 }
@@ -592,6 +653,7 @@ $('set-nums').addEventListener('change', e => { settings.numbers = e.target.chec
 $('resume').addEventListener('click', () => togglePause(false));
 $('p-restart').addEventListener('click', newGame);
 $('pause-btn').addEventListener('click', () => togglePause(true));
+const btnOd = $('btn-od');
 const comboEl = $('combo'), odFill = $('od-fill'), odCard = $('od-card'), buffsEl = $('buffs');
 $('restart').addEventListener('click', newGame);
 setTimeout(() => $('help').classList.add('hide'), 10000);
@@ -619,6 +681,8 @@ function updateHud() {
   odFill.style.width = (p.overdriveUntil > state.time ? (p.overdriveUntil - state.time) / 6 * 100 : p.charge) + '%';
   const ready = p.charge >= 100;
   odCard.classList.toggle('ready', ready);
+  btnOd.classList.toggle('ready', ready);
+  btnOd.style.setProperty('--p', Math.min(100, p.charge) + '%');
   odCard.classList.toggle('active', p.overdriveUntil > state.time);
   if (ready && !wasReady) { sfx.ready(); toast('OVERDRIVE READY', 'PRESS SPACE'); }
   wasReady = ready;
@@ -707,15 +771,24 @@ function frame(now) {
     s.time += dt;
     const p = s.player;
     // screen-style driving: W = up the screen, A = left, etc. The camera looks toward -z.
-    const ix = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    const iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+    let ix = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    let iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+    const mv = sticks.move;
+    if (mv.id !== null && Math.hypot(mv.x, mv.y) > 0.2) { ix += mv.x; iz += mv.y; }
     driveTank(s, p, ix, iz, dt);
     updatePlayer(s, dt);
 
-    raycaster.setFromCamera(mouse, camera);
-    if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) p.turret = angleTo(p.x, p.z, aimPoint.x, aimPoint.z);
+    const am = sticks.aim, amag = Math.hypot(am.x, am.y);
+    let touchFire = false;
+    if (am.id !== null && amag > 0.2) {
+      p.turret = assistAim(p, angleTo(0, 0, am.x, am.y));
+      touchFire = amag > 0.55;
+    } else if (!TOUCH) {
+      raycaster.setFromCamera(mouse, camera);
+      if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) p.turret = angleTo(p.x, p.z, aimPoint.x, aimPoint.z);
+    }
 
-    if (mouseDown && tryFire(s, p, s.time)) { stats.shots++; muzzleFlash(p); shake = Math.max(shake, 0.25); sfx.fire(); }
+    if ((mouseDown || touchFire) && tryFire(s, p, s.time)) { stats.shots++; muzzleFlash(p); shake = Math.max(shake, 0.25); sfx.fire(); }
     const before = new Map(s.enemies.map(e => [e.id, e.lastFire]));
     updateEnemies(s, dt, s.time);
     for (const e of s.enemies) if (e.lastFire !== before.get(e.id)) { muzzleFlash(e); e.indirect ? sfx.mortar() : sfx.enemyFire(); }
