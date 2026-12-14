@@ -317,3 +317,18 @@ body.touch #loading .brand { font-size: 34px; }
   body:not(.touch) #player-card, body:not(.touch) #enemy-card { width: 190px; }
   body:not(.touch) .modal { min-width: 0; width: 94vw; }
 }
+
+/* full screen button + iPhone guide */
+#fs-btn { display: none; }
+body.touch #fs-btn:not([hidden]) { display: grid; place-items: center; order: 4; pointer-events: auto; width: 40px; height: 40px; flex: none; margin: 0 -2px 0 0;
+  border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: rgba(12,16,22,.72); color: #fff; cursor: pointer; }
+body.touch #pause-btn { order: 5; }
+#ios-tip { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(5,8,12,.7); }
+#ios-tip[hidden] { display: none; }
+#ios-tip ol { text-align: left; margin: 0 0 14px; padding-left: 22px; display: grid; gap: 8px; font-size: 15px; color: #dfe7ee; }
+#ios-tip b { color: #fff; }
+#ios-tip #ios-ok { padding: 11px 36px; border: 0; border-radius: 10px; background: #35d0ff; color: #04121a; font-weight: 800; letter-spacing: 2px; cursor: pointer; }
+.share-ico { display: inline-block; width: 14px; height: 16px; border: 2px solid #35d0ff; border-top: 0; border-radius: 0 0 3px 3px; vertical-align: -2px; position: relative; margin-left: 2px; }
+.share-ico::before { content: ''; position: absolute; left: 4px; top: -7px; width: 2px; height: 12px; background: #35d0ff; }
+/* room for the iPhone notch and home bar when playing from the Home Screen */
+body.touch #hud { top: max(8px, env(safe-area-inset-top)); }

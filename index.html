@@ -6,6 +6,10 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#0e131a">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Tank Clash">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <title>Tank Clash</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="src/style.css">
@@ -46,6 +50,7 @@
       <div><span class="label">SCORE</span><span class="value mono" id="score">0</span></div>
     </div>
 
+    <button id="fs-btn" title="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
     <button id="pause-btn" title="Pause (Esc)">II</button>
     <div class="card" id="enemy-card">
       <div class="row">
@@ -137,6 +142,19 @@
       </div>
       <button id="restart">Restart</button>
       <div class="hint">or press <kbd>R</kbd></div>
+    </div>
+  </div>
+
+  <div id="ios-tip" hidden>
+    <div class="modal">
+      <div class="tag">FULL SCREEN ON IPHONE</div>
+      <h2>Add the game to your Home Screen</h2>
+      <ol>
+        <li>Tap the <b>Share</b> button <span class="share-ico"></span> in Safari</li>
+        <li>Choose <b>Add to Home Screen</b>, then <b>Add</b></li>
+        <li>Open <b>Tank Clash</b> from the new icon: it plays full screen</li>
+      </ol>
+      <button id="ios-ok">Got it</button>
     </div>
   </div>
 

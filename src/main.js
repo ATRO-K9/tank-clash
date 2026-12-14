@@ -687,6 +687,26 @@ $('set-nums').addEventListener('change', e => { settings.numbers = e.target.chec
 $('resume').addEventListener('click', () => togglePause(false));
 $('p-restart').addEventListener('click', newGame);
 $('pause-btn').addEventListener('click', () => togglePause(true));
+// full screen: real full screen where the browser allows it; on iPhone, explain Add to Home Screen
+const IOS = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !document.documentElement.requestFullscreen);
+const STANDALONE = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone === true;
+const fsBtn = $('fs-btn'), iosTip = $('ios-tip');
+function syncFsBtn() { fsBtn.hidden = STANDALONE || !!document.fullscreenElement || !TOUCH; }
+syncFsBtn();
+document.addEventListener('fullscreenchange', syncFsBtn);
+fsBtn.addEventListener('click', () => {
+  const el = document.documentElement;
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (req && !IOS) {
+    Promise.resolve(req.call(el, { navigationUI: 'hide' }))
+      .then(() => screen.orientation?.lock?.('landscape').catch(() => {}))
+      .catch(() => { iosTip.hidden = false; });
+  } else {
+    if (state && !paused) togglePause(true);
+    iosTip.hidden = false;
+  }
+});
+$('ios-ok').addEventListener('click', () => { iosTip.hidden = true; });
 const btnOd = $('btn-od');
 const comboEl = $('combo'), odFill = $('od-fill'), odCard = $('od-card'), buffsEl = $('buffs');
 $('restart').addEventListener('click', newGame);
