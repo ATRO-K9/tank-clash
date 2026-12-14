@@ -8,14 +8,24 @@ export const MAX_MOVE_RADIUS = 1.8;  // big tanks collide as if this wide, so th
 export const MAX_HP = 100;
 export const SHELL_LIFE = 1.6;       // seconds
 export const MUZZLE = 3.5;           // distance from tank center to barrel tip (size 1)
-export const WAVE_HEAL = 30;         // armor given back after each cleared wave
+export const WAVE_HEAL = 20;         // armor given back after each cleared wave
 export const SPLASH_SHARE = 0.5;     // splash hits do this share of the shell damage
 
 // Player starting stats. Upgrades change the copy on the player tank.
 export const PLAYER_BASE = {
   hp: 100, speed: 9, reload: 0.6, damage: 35, shellSpeed: 32,
   multishot: 1, multiSpread: 0.09, splash: 0, armor: 0,
-  regenRate: 6, regenDelay: 4,
+  regenRate: 3, regenDelay: 5, crit: 0.1,
+};
+export const COMBO_WINDOW = 3.5;     // seconds between kills to keep a combo going
+export const OVERDRIVE_TIME = 6;     // seconds Overdrive lasts
+export const BUFF_TIME = 7;          // seconds a Rapid Fire / Power pickup lasts
+export const PICKUP_LIFE = 12;       // seconds a dropped pickup stays on the ground
+export const PICKUPS = {
+  repair: { name: 'REPAIR KIT',  color: '#4be38a' },
+  rapid:  { name: 'RAPID FIRE',  color: '#ffd23a' },
+  power:  { name: 'POWER SHELLS', color: '#ff5a3d' },
+  charge: { name: 'OVERDRIVE CELL', color: '#35d0ff' },
 };
 // kept for older code/tests
 export const SHELL_DAMAGE = PLAYER_BASE.damage;
@@ -26,29 +36,41 @@ export const REGEN_RATE = PLAYER_BASE.regenRate;
 
 // Enemy types. keep = [min, max] distance it likes to fight from.
 export const ENEMY_TYPES = {
-  scout:   { name: 'Scout',   hp: 50,  speed: 7.5, turn: 2.6, turretTurn: 1.7, reload: 1.5, damage: 6,  range: 16, keep: [5, 9],   spread: 0.16, shellSpeed: 30, size: 0.8,  score: 50 },
-  trooper: { name: 'Trooper', hp: 100, speed: 5,   turn: 1.8, turretTurn: 1.1, reload: 2.2, damage: 10, range: 20, keep: [9, 15],  spread: 0.14, shellSpeed: 32, size: 1,    score: 100 },
-  heavy:   { name: 'Heavy',   hp: 240, speed: 3.2, turn: 1.2, turretTurn: 0.8, reload: 3.0, damage: 16, range: 18, keep: [6, 11],  spread: 0.10, shellSpeed: 28, size: 1.25, score: 250 },
-  sniper:  { name: 'Sniper',  hp: 70,  speed: 4,   turn: 1.6, turretTurn: 0.7, reload: 3.6, damage: 18, range: 32, keep: [18, 26], spread: 0.03, shellSpeed: 48, size: 0.95, score: 200 },
-  boss:    { name: 'Boss',    hp: 900, speed: 2.8, turn: 1.0, turretTurn: 0.9, reload: 2.4, damage: 12, range: 24, keep: [9, 14],  spread: 0.08, shellSpeed: 30, size: 1.45, score: 1500, multishot: 3, multiSpread: 0.22 },
+  scout:   { name: 'Scout',   hp: 55,  speed: 8.5, turn: 3.0, turretTurn: 2.2, reload: 1.2, damage: 7,  range: 16, keep: [5, 9],   spread: 0.16, shellSpeed: 30, size: 0.8,  score: 50 },
+  trooper: { name: 'Trooper', hp: 100, speed: 5.5, turn: 2.0, turretTurn: 1.5, reload: 1.8, damage: 12, range: 20, keep: [9, 15],  spread: 0.14, shellSpeed: 32, size: 1,    score: 100 },
+  heavy:   { name: 'Heavy',   hp: 260, speed: 3.6, turn: 1.3, turretTurn: 1.0, reload: 2.6, damage: 20, range: 18, keep: [6, 11],  spread: 0.10, shellSpeed: 28, size: 1.25, score: 250 },
+  sniper:  { name: 'Sniper',  hp: 70,  speed: 4.5, turn: 1.6, turretTurn: 1.0, reload: 3.0, damage: 22, range: 32, keep: [18, 26], spread: 0.03, shellSpeed: 48, size: 0.95, score: 200 },
+  boss:    { name: 'Boss',    hp: 1100, speed: 3.0, turn: 1.0, turretTurn: 1.1, reload: 1.9, damage: 14, range: 24, keep: [9, 14],  spread: 0.08, shellSpeed: 30, size: 1.45, score: 1500, multishot: 3, multiSpread: 0.22 },
 };
 export const ENEMY_DAMAGE = ENEMY_TYPES.trooper.damage;
 
 // Enemies in each wave, in the order they join the fight.
+// The first 10 are hand-made; after that waves are generated and never end.
 export const WAVES = [
-  ['trooper', 'trooper', 'trooper'],
-  ['scout', 'trooper', 'scout', 'trooper'],
-  ['trooper', 'scout', 'sniper', 'trooper', 'scout'],
-  ['heavy', 'scout', 'trooper', 'scout', 'heavy'],
-  ['scout', 'boss', 'scout'],
-  ['trooper', 'sniper', 'scout', 'trooper', 'sniper', 'scout'],
-  ['heavy', 'trooper', 'sniper', 'heavy', 'trooper', 'sniper', 'trooper'],
+  ['trooper', 'scout', 'trooper', 'trooper'],
+  ['scout', 'trooper', 'scout', 'trooper', 'scout'],
+  ['trooper', 'scout', 'sniper', 'trooper', 'scout', 'trooper'],
+  ['heavy', 'scout', 'trooper', 'scout', 'heavy', 'trooper'],
+  ['scout', 'trooper', 'boss', 'scout', 'trooper'],
+  ['trooper', 'sniper', 'scout', 'trooper', 'sniper', 'scout', 'heavy'],
+  ['heavy', 'trooper', 'sniper', 'heavy', 'trooper', 'sniper', 'scout', 'trooper'],
   ['scout', 'heavy', 'scout', 'sniper', 'heavy', 'scout', 'trooper', 'sniper', 'heavy'],
-  ['heavy', 'sniper', 'trooper', 'heavy', 'sniper', 'trooper', 'heavy', 'sniper', 'trooper'],
-  ['scout', 'heavy', 'sniper', 'boss', 'scout', 'heavy', 'sniper', 'scout'],
+  ['heavy', 'sniper', 'trooper', 'heavy', 'sniper', 'scout', 'heavy', 'sniper', 'trooper', 'scout'],
+  ['scout', 'heavy', 'sniper', 'boss', 'scout', 'heavy', 'sniper', 'scout', 'trooper', 'boss'],
 ];
+const MIX = ['scout', 'scout', 'trooper', 'trooper', 'heavy', 'sniper'];
+export function waveList(wave, rand = Math.random) {
+  if (wave <= WAVES.length) return WAVES[wave - 1];
+  const n = Math.min(16, 8 + Math.floor((wave - 10) * 0.7));
+  const list = Array.from({ length: n }, () => MIX[Math.floor(rand() * MIX.length)]);
+  const bosses = wave % 5 === 0 ? 1 + Math.floor((wave - 10) / 10) : 0;
+  for (let b = 0; b < bosses; b++) list.splice(2 + b * 3, 0, 'boss');
+  return list;
+}
+export const waveHp = wave => 1 + 0.09 * (wave - 1);      // enemy armor grows each wave
+export const waveDmg = wave => 1 + 0.05 * (wave - 1);     // and they hit harder
 export const WAVE_COUNTDOWN = 2.5;               // seconds before the first enemy of a wave moves
-export const wakeGap = wave => Math.max(1.6, 4.4 - wave * 0.3); // seconds between enemies joining
+export const wakeGap = wave => Math.max(0.8, 3.2 - wave * 0.25); // seconds between enemies joining
 
 // Upgrades offered after each wave. max = how many times it can be taken.
 export const UPGRADES = [
@@ -61,6 +83,8 @@ export const UPGRADES = [
   { id: 'armor',   name: 'Composite Plating', desc: 'Take 12% less damage',            max: 4, apply: p => { p.armor = Math.min(0.6, p.armor + 0.12); } },
   { id: 'velocity',name: 'Velocity Rounds',   desc: '+25% shell speed',                max: 3, apply: p => { p.shellSpeed *= 1.25; } },
   { id: 'splash',  name: 'Explosive Shells',  desc: 'Shells blast nearby enemies',     max: 3, apply: p => { p.splash += 2.5; } },
+  { id: 'crit',    name: 'Targeting AI',      desc: '+10% chance of a 2.5x CRIT hit',  max: 4, apply: p => { p.crit += 0.1; } },
+  { id: 'vamp',    name: 'Salvage Rig',       desc: 'Each kill repairs 8 armor',       max: 3, apply: p => { p.vamp += 8; } },
   { id: 'repair',  name: 'Field Repair',      desc: 'Repair all armor now',            max: 99, apply: p => { p.hp = p.maxHp; } },
 ];
 
@@ -89,7 +113,8 @@ function makePlayer(x, z, angle) {
     hp: b.hp, maxHp: b.hp, alive: true, lastFire: -Infinity, lastHit: -Infinity,
     speed: b.speed, turn: 2.6, reload: b.reload, damage: b.damage, shellSpeed: b.shellSpeed,
     multishot: b.multishot, multiSpread: b.multiSpread, splash: b.splash, armor: b.armor,
-    regenRate: b.regenRate, regenDelay: b.regenDelay,
+    regenRate: b.regenRate, regenDelay: b.regenDelay, crit: b.crit, vamp: 0,
+    charge: 0, overdriveUntil: -1, rapidUntil: -1, powerUntil: -1,
     ai: null,
   };
 }
@@ -147,7 +172,9 @@ export function createGame(seed = Date.now()) {
     waveStart: 0,
     score: 0,
     kills: 0,
-    offer: [],               // upgrade ids offered between waves
+    combo: 0, lastKill: -Infinity, bestCombo: 0,
+    pickups: [], nextPickupId: 1,
+    offer: [], rarity: {},               // upgrade ids offered between waves
     upgrades: {},            // id -> times taken
     player: makePlayer(0, 24, Math.PI / 2),
     enemies: [],
@@ -185,7 +212,8 @@ export function startWave(s) {
   s.waveStart = s.time;
   s.enemies = s.enemies.filter(e => e.alive);
   s.shells = [];
-  const list = WAVES[s.wave - 1] || [];
+  s.pickups = [];
+  const list = waveList(s.wave, s.rand);
   const gap = wakeGap(s.wave);
   // try spawn points in a shuffled order so waves look different
   const points = SPAWN_POINTS.map(p => [p, s.rand()]).sort((a, b) => a[1] - b[1]).map(p => p[0]);
@@ -195,6 +223,8 @@ export function startWave(s) {
       ?? points.find(([x, z]) => isFree(s, x, z, r))
       ?? points[i % points.length];
     const e = makeEnemy('e' + s.nextEnemyId++, kind, spot[0], spot[1]);
+    e.hp = e.maxHp = e.maxHp * waveHp(s.wave);
+    e.damage *= waveDmg(s.wave);
     e.ai.wakeAt = s.time + WAVE_COUNTDOWN + i * gap;
     s.enemies.push(e);
   });
@@ -254,7 +284,8 @@ export function driveTank(s, tank, ix, iz, dt) {
   if (Math.abs(diff) > Math.PI / 2 + 0.2) diff = wrap(diff + Math.PI); // drive backwards
   const step = FACE_TURN * dt;
   tank.angle = wrap(tank.angle + Math.max(-step, Math.min(step, diff)));
-  return stepTo(s, tank, tank.x + nx * tank.speed * dt, tank.z + nz * tank.speed * dt);
+  const speed = tank.speed * (tank.overdriveUntil > s.time ? 1.35 : 1);
+  return stepTo(s, tank, tank.x + nx * speed * dt, tank.z + nz * speed * dt);
 }
 
 // Move a tank toward (x, z), blocked by obstacles, other tanks and the map edge.
@@ -272,9 +303,12 @@ function stepTo(s, tank, x, z) {
 // Fire if reloaded. Fires `multishot` shells fanned out. Returns the first shell or null.
 export function tryFire(s, tank, now, spread = 0) {
   if (!tank.alive || s.status !== 'playing' || s.phase !== 'fight') return null;
-  if (now - tank.lastFire < tank.reload) return null;
+  const od = tank.overdriveUntil > s.time;
+  const reload = tank.reload * (od ? 0.35 : 1) * (tank.rapidUntil > s.time ? 0.5 : 1);
+  if (now - tank.lastFire < reload) return null;
   tank.lastFire = now;
-  const n = tank.multishot || 1;
+  const n = (tank.multishot || 1) + (od ? 2 : 0);
+  const power = tank.powerUntil > s.time ? 1.6 : 1;
   const wobble = spread ? (s.rand() * 2 - 1) * spread : 0;
   const muzzle = MUZZLE * (tank.size || 1);
   let first = null;
@@ -286,9 +320,10 @@ export function tryFire(s, tank, now, spread = 0) {
       x: tank.x + dirX(tank.turret) * muzzle,
       z: tank.z + dirZ(tank.turret) * muzzle,
       vx: dirX(a) * speed, vz: dirZ(a) * speed,
-      damage: tank.damage, splash: tank.splash || 0,
+      damage: tank.damage * power, splash: (tank.splash || 0) + (od ? 2 : 0),
       life: SHELL_LIFE,
     };
+    if (tank.crit && s.rand() < tank.crit) { shell.crit = true; shell.damage *= 2.5; }
     s.shells.push(shell);
     first ??= shell;
   }
@@ -304,18 +339,30 @@ function pointBlocked(x, z, obstacles) {
 }
 
 // Apply damage to a tank; pushes 'hit' / 'kill' events and adds score for kills.
-function damageTank(s, t, amount, events, x, z, splash = false) {
+function damageTank(s, t, amount, events, x, z, splash = false, crit = false) {
   if (!t.alive) return;
-  const dealt = amount * (1 - (t.armor || 0));
+  const shield = t.overdriveUntil > s.time ? 0.5 : 1;
+  const dealt = amount * (1 - (t.armor || 0)) * shield;
   t.hp = Math.max(0, t.hp - dealt);
   if (t.hp < 1e-9) t.hp = 0;
   t.lastHit = s.time;
   if (t.ai) t.ai.awake = true; // a hit always wakes an enemy
-  events.push({ type: 'hit', x, z, target: t, splash, amount: dealt });
+  events.push({ type: 'hit', x, z, target: t, splash, crit, amount: dealt });
+  const p = s.player;
+  if (t.team === 'enemy' && p.overdriveUntil <= s.time) p.charge = Math.min(100, p.charge + dealt * 0.22);
   if (t.hp === 0) {
     t.alive = false;
-    if (t.team === 'enemy') { s.score += t.score || 0; s.kills += 1; }
-    events.push({ type: 'kill', x: t.x, z: t.z, target: t });
+    let gained = 0;
+    if (t.team === 'enemy') {
+      s.combo = s.time - s.lastKill <= COMBO_WINDOW ? s.combo + 1 : 1;
+      s.lastKill = s.time;
+      s.bestCombo = Math.max(s.bestCombo, s.combo);
+      gained = (t.score || 0) * Math.min(s.combo, 8);
+      s.score += gained; s.kills += 1;
+      if (p.alive && p.vamp) p.hp = Math.min(p.maxHp, p.hp + p.vamp);
+      dropPickup(s, t);
+    }
+    events.push({ type: 'kill', x: t.x, z: t.z, target: t, combo: s.combo, gained });
   }
 }
 
@@ -351,7 +398,7 @@ export function updateShells(s, dt) {
       for (const t of allTanks(s)) {
         if (!t.alive || t.id === sh.owner || t.team === sh.team) continue;
         if (Math.hypot(sh.x - t.x, sh.z - t.z) < t.r) {
-          damageTank(s, t, sh.damage ?? 10, events, sh.x, sh.z);
+          damageTank(s, t, sh.damage ?? 10, events, sh.x, sh.z, false, !!sh.crit);
           explode(s, sh, sh.x, sh.z, events, t);
           done = true; break;
         }
@@ -564,6 +611,41 @@ export function updateEnemies(s, dt, now) {
   }
 }
 
+// Destroyed enemies sometimes drop a pickup. Bigger tanks drop more often.
+const DROP_CHANCE = { scout: 0.25, trooper: 0.3, sniper: 0.4, heavy: 0.6, boss: 1 };
+function dropPickup(s, t) {
+  if (s.rand() >= (DROP_CHANCE[t.kind] ?? 0.3)) return;
+  const kinds = Object.keys(PICKUPS);
+  const kind = kinds[Math.floor(s.rand() * kinds.length)];
+  s.pickups.push({ id: s.nextPickupId++, kind, x: t.x, z: t.z, life: PICKUP_LIFE });
+}
+
+// Pickups age out; the player collects them by driving over. Returns collected pickups.
+export function updatePickups(s, dt) {
+  const p = s.player, got = [];
+  s.pickups = s.pickups.filter(k => {
+    k.life -= dt;
+    if (p.alive && Math.hypot(k.x - p.x, k.z - p.z) < p.r + 1.2) {
+      if (k.kind === 'repair') p.hp = Math.min(p.maxHp, p.hp + 35);
+      else if (k.kind === 'rapid') p.rapidUntil = s.time + BUFF_TIME;
+      else if (k.kind === 'power') p.powerUntil = s.time + BUFF_TIME;
+      else if (k.kind === 'charge') p.charge = Math.min(100, p.charge + 50);
+      got.push(k); return false;
+    }
+    return k.life > 0;
+  });
+  return got;
+}
+
+// Overdrive: when the meter is full, a few seconds of triple fast fire, speed and half damage taken.
+export function activateOverdrive(s) {
+  const p = s.player;
+  if (!p.alive || s.phase !== 'fight' || p.charge < 100) return false;
+  p.charge = 0;
+  p.overdriveUntil = s.time + OVERDRIVE_TIME;
+  return true;
+}
+
 // Player armor slowly repairs after a few seconds without being hit.
 export function updatePlayer(s, dt) {
   const p = s.player;
@@ -572,16 +654,24 @@ export function updatePlayer(s, dt) {
   }
 }
 
-// Pick `n` different upgrades that are not maxed out yet.
+// Pick `n` different upgrades that are not maxed out yet. Each gets a rarity:
+// 1 = common, 2 = epic (applied twice), 3 = legendary (applied three times).
 export function rollUpgrades(s, n = 3) {
   const open = UPGRADES.filter(u => (s.upgrades[u.id] || 0) < u.max);
   const picks = [];
-  while (picks.length < n && open.length) picks.push(open.splice(Math.floor(s.rand() * open.length), 1)[0].id);
+  s.rarity = {};
+  while (picks.length < n && open.length) {
+    const u = open.splice(Math.floor(s.rand() * open.length), 1)[0];
+    const left = u.max - (s.upgrades[u.id] || 0);
+    const roll = s.rand();
+    s.rarity[u.id] = u.id === 'repair' ? 1 : Math.min(left, roll < 0.07 ? 3 : roll < 0.27 ? 2 : 1);
+    picks.push(u.id);
+  }
   return picks;
 }
 
-// Call every frame. When a wave is cleared: repair some armor, then offer upgrades
-// (or win after the last wave). Returns 'cleared' | 'won' | null.
+// Call every frame. When a wave is cleared: repair some armor, then offer upgrades.
+// Waves never end: survive as long as you can. Returns 'cleared' | null.
 export function updateWave(s) {
   if (s.status !== 'playing' || s.phase !== 'fight') return null;
   if (!s.player.alive) return null;
@@ -589,7 +679,6 @@ export function updateWave(s) {
   const p = s.player;
   p.hp = Math.min(p.maxHp, p.hp + WAVE_HEAL);
   s.shells = [];
-  if (s.wave >= WAVES.length) { s.status = 'won'; return 'won'; }
   s.phase = 'upgrade';
   s.offer = rollUpgrades(s, 3);
   return 'cleared';
@@ -599,8 +688,9 @@ export function updateWave(s) {
 export function chooseUpgrade(s, id) {
   if (s.phase !== 'upgrade' || !s.offer.includes(id)) return false;
   const u = UPGRADES.find(x => x.id === id);
-  u.apply(s.player);
-  s.upgrades[id] = (s.upgrades[id] || 0) + 1;
+  const times = s.rarity?.[id] || 1;
+  for (let k = 0; k < times; k++) u.apply(s.player);
+  s.upgrades[id] = (s.upgrades[id] || 0) + times;
   startWave(s);
   return true;
 }

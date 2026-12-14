@@ -3,9 +3,62 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   createGame, driveTank, tryFire, updateShells, updateEnemies, updateStatus, updatePlayer,
-  updateWave, chooseUpgrade, UPGRADES, WAVES, ENEMY_TYPES,
-  angleTo, MAP_HALF, MUZZLE,
+  updateWave, chooseUpgrade, UPGRADES, ENEMY_TYPES,
+  angleTo, MAP_HALF, MUZZLE, updatePickups, activateOverdrive, PICKUPS,
 } from './logic.js';
+
+// ---------- sound (made in code, no files) ----------
+let actx = null, master = null;
+function audio() {
+  if (!actx) {
+    actx = new AudioContext();
+    master = actx.createGain(); master.gain.value = 0.5; master.connect(actx.destination);
+  }
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+let noiseBuf = null;
+function noiseSrc(ac) {
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const n = ac.createBufferSource(); n.buffer = noiseBuf; return n;
+}
+// a burst of filtered noise (booms, blasts)
+function boom(vol, freq, dur, delay = 0) {
+  if (!actx) return;
+  const ac = actx, t = ac.currentTime + delay;
+  const n = noiseSrc(ac), f = ac.createBiquadFilter(), g = ac.createGain();
+  f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(40, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  n.connect(f).connect(g).connect(master); n.start(t); n.stop(t + dur);
+}
+// a tone sweep (pickups, combos, UI)
+function tone(f0, f1, dur, vol = 0.2, type = 'square', delay = 0) {
+  if (!actx) return;
+  const ac = actx, t = ac.currentTime + delay;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(master); o.start(t); o.stop(t + dur);
+}
+const sfx = {
+  fire: () => { boom(0.5, 2200, 0.25); tone(140, 50, 0.15, 0.25, 'sine'); },
+  enemyFire: () => boom(0.18, 1200, 0.2),
+  hit: crit => { boom(0.35, 3000, 0.12); tone(crit ? 1400 : 700, crit ? 1800 : 500, 0.08, 0.12); },
+  hurt: () => { boom(0.5, 600, 0.3); tone(90, 40, 0.25, 0.3, 'sawtooth'); },
+  kill: big => { boom(big ? 1 : 0.8, 1800, big ? 1.4 : 0.8); tone(70, 30, 0.5, 0.4, 'sine'); },
+  combo: n => { for (let i = 0; i < Math.min(n, 5); i++) tone(440 * Math.pow(1.26, i), 440 * Math.pow(1.26, i) * 1.02, 0.12, 0.12, 'square', i * 0.06); },
+  pickup: () => { tone(600, 1500, 0.15, 0.15); tone(900, 2200, 0.15, 0.12, 'square', 0.08); },
+  overdrive: () => { tone(80, 900, 0.7, 0.25, 'sawtooth'); boom(0.6, 4000, 0.8, 0.1); },
+  ready: () => { tone(800, 800, 0.08, 0.12); tone(1200, 1200, 0.1, 0.12, 'square', 0.1); },
+  upgrade: r => { [523, 659, 784, 1046].slice(0, 2 + r).forEach((f, i) => tone(f, f, 0.18, 0.13, 'triangle', i * 0.07)); },
+  wave: () => { tone(220, 220, 0.25, 0.15, 'sawtooth'); tone(220, 220, 0.25, 0.15, 'sawtooth', 0.35); tone(330, 330, 0.4, 0.15, 'sawtooth', 0.7); },
+};
+const BEST_KEY = 'tankclash.best';
+const COMBO_NAMES = { 2: 'DOUBLE KILL', 3: 'TRIPLE KILL', 4: 'QUAD KILL', 5: 'RAMPAGE', 6: 'UNSTOPPABLE', 7: 'GODLIKE' };
 
 const ALLY = 0x35d0ff, FOE = 0xff3b30;
 const CONTAINER_COLORS = [0x2f6db5, 0xd2622a, 0x3f8f4f, 0xb83b3b];
@@ -210,7 +263,8 @@ function buildPerimeter() {
 }
 
 // ---------- per-game objects ----------
-let state, world, tankViews, shellViews, effects, stats;
+let state, world, tankViews, shellViews, effects, stats, pickupViews;
+let hitStop = 0, slowMo = 0, wasReady = false;
 
 function makeTankView(tank) {
   const root = new THREE.Group();
@@ -234,7 +288,13 @@ function makeTankView(tank) {
   bar.add(bg, fg);
   bar.scale.setScalar(Math.max(1, tank.size || 1));
   world.add(root, bar);
-  return { root, turret, turretModel, bar, fg, recoil: 0, dead: false, barY: 3.0 * (tank.size || 1) };
+  let aura = null;
+  if (tank.team === 'player') {
+    aura = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.6, 40), new THREE.MeshBasicMaterial({ color: ALLY, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+    aura.rotation.x = -Math.PI / 2; aura.position.y = 0.08; aura.visible = false;
+    root.add(aura);
+  }
+  return { root, turret, turretModel, bar, fg, aura, recoil: 0, dead: false, flash: 0, barY: 3.0 * (tank.size || 1) };
 }
 
 function makeObstacleView(o) {
@@ -260,7 +320,9 @@ function newGame() {
   shellViews = new Map();
   effects = [];
   stats = { shots: 0, hits: 0 };
-  shake = 0;
+  shake = 0; hitStop = 0; slowMo = 0;
+  pickupViews = new Map();
+  comboEl.className = '';
   overlay.hidden = true;
   document.body.classList.add('playing');
   feed.replaceChildren();
@@ -295,7 +357,8 @@ function onWaveStart() {
   for (const e of state.enemies) counts[e.kind] = (counts[e.kind] || 0) + 1;
   const list = Object.entries(counts).map(([k, n]) => `${n} ${ENEMY_TYPES[k].name}${n > 1 ? 's' : ''}`).join(' · ');
   const boss = state.enemies.some(e => e.kind === 'boss');
-  bannerEl.innerHTML = `<small>${state.wave === WAVES.length ? 'FINAL WAVE' : boss ? 'BOSS WAVE' : 'INCOMING'}</small>WAVE ${state.wave}<span>${list}</span>`;
+  bannerEl.innerHTML = `<small>${boss ? 'BOSS WAVE' : state.wave > 10 ? 'ENDLESS' : 'INCOMING'}</small>WAVE ${state.wave}<span>${list}</span>`;
+  sfx.wave();
   bannerEl.classList.toggle('boss', boss);
   bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
   document.body.classList.add('playing');
@@ -304,13 +367,14 @@ function onWaveStart() {
 function showUpgrades() {
   document.body.classList.remove('playing');
   mouseDown = false;
-  $('upgrade-tag').textContent = `WAVE ${state.wave} CLEARED · +${Math.round(30)} ARMOR`;
+  $('upgrade-tag').textContent = `WAVE ${state.wave} CLEARED · +20 ARMOR`;
   $('cards').replaceChildren(...state.offer.map((id, i) => {
     const u = UPGRADES.find(x => x.id === id);
-    const lvl = (state.upgrades[id] || 0);
+    const lvl = (state.upgrades[id] || 0), r = state.rarity[id] || 1;
     const b = document.createElement('button');
-    b.className = 'card-up';
-    b.innerHTML = `<kbd>${i + 1}</kbd><b>${u.name}</b><span>${u.desc}</span><em>${u.max < 99 ? `Level ${lvl} → ${lvl + 1} of ${u.max}` : 'Instant'}</em>`;
+    b.className = 'card-up r' + r;
+    const tag = r === 3 ? '<i class="rar">LEGENDARY ×3</i>' : r === 2 ? '<i class="rar">EPIC ×2</i>' : '';
+    b.innerHTML = `${tag}<kbd>${i + 1}</kbd><b>${u.name}</b><span>${u.desc}</span><em>${u.max < 99 ? `Level ${lvl} → ${lvl + r} of ${u.max}` : 'Instant'}</em>`;
     b.addEventListener('click', () => pickUpgrade(id));
     return b;
   }));
@@ -318,7 +382,9 @@ function showUpgrades() {
 }
 
 function pickUpgrade(id) {
+  const r = state.rarity[id] || 1;
   if (!chooseUpgrade(state, id)) return;
+  sfx.upgrade(r);
   upgradeEl.hidden = true;
   toast(UPGRADES.find(u => u.id === id).name.toUpperCase(), 'UPGRADED');
   onWaveStart();
@@ -359,6 +425,31 @@ function explosion(x, z, big) {
   for (let i = 0; i < (big ? 5 : 2); i++) smoke(x, 1.2, z, big ? 2.2 : 1, big ? 2.2 : 1.1, i * 0.08);
   scorch(x, z, big ? 2.6 : 0.9);
 }
+const sparkGeo = new THREE.BoxGeometry(0.25, 0.25, 0.25);
+function debris(x, z, n, color = 0xffb040) {
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(sparkGeo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.set(x, 1.2, z);
+    const a = Math.random() * Math.PI * 2, sp = 6 + Math.random() * 10;
+    addEffect(m, 0.6 + Math.random() * 0.5, { fade: 1, vel: new THREE.Vector3(Math.cos(a) * sp, 6 + Math.random() * 8, Math.sin(a) * sp) });
+  }
+}
+function shockwave(x, z, size, color = 0xffc070) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 48), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.15, z);
+  addEffect(m, 0.45, { grow: size, fade: 1 });
+}
+const v3 = new THREE.Vector3();
+function popText(x, y, z, text, cls) {
+  v3.set(x, y, z).project(camera);
+  const d = document.createElement('div');
+  d.className = 'pop ' + (cls || '');
+  d.textContent = text;
+  d.style.left = ((v3.x + 1) / 2 * innerWidth + (Math.random() - .5) * 30) + 'px';
+  d.style.top = ((1 - v3.y) / 2 * innerHeight) + 'px';
+  document.body.appendChild(d);
+  setTimeout(() => d.remove(), 900);
+}
 function dust(x, z) {
   for (let i = 0; i < 3; i++) smoke(x, 0.9, z, 0.9, 0.8, i * 0.04, 0.6);
   fireball(x, 0.9, z, 0.5, 0xffd890);
@@ -375,7 +466,7 @@ function wreck(view) {
   view.bar.visible = false;
   eachMaterial(view.root, m => {
     if (m.name === 'marker') { m.emissive.set(0x000000); m.color.set(0x222222); }
-    else m.color.multiplyScalar(0.22);
+    else { m.color.multiplyScalar(0.22); m.emissive?.setRGB(0, 0, 0); }
   });
   view.turret.rotation.z = 0.12;
   view.turret.position.y = 0.9;
@@ -393,6 +484,7 @@ function updateEffects(dt) {
     if (e.grow) e.mesh.scale.setScalar(e.grow * (0.35 + t * 0.9));
     if (e.fade) e.mesh.material.opacity = e.fade * (1 - t) * (e.fixed ? Math.min(1, (1 - t) * 4) : 1);
     if (e.rise) e.mesh.position.y += e.rise * dt;
+    if (e.vel) { e.vel.y -= 25 * dt; e.mesh.position.addScaledVector(e.vel, dt); if (e.mesh.position.y < 0.1) { e.mesh.position.y = 0.1; e.vel.multiplyScalar(0.5); e.vel.y *= -0.4; } e.mesh.rotation.x += dt * 8; }
     return true;
   });
 }
@@ -401,7 +493,15 @@ function updateEffects(dt) {
 const keys = new Set();
 addEventListener('keydown', e => {
   keys.add(e.code);
+  audio();
   if (e.code === 'KeyR' && state) newGame();
+  if ((e.code === 'Space' || e.code === 'KeyE') && state && activateOverdrive(state)) {
+    sfx.overdrive(); shake = Math.max(shake, 1); slowMo = 0.35;
+    const p = state.player;
+    shockwave(p.x, p.z, 9, ALLY); debris(p.x, p.z, 20, ALLY);
+    toast('OVERDRIVE', 'ACTIVE');
+  }
+  if (e.code === 'Space') e.preventDefault();
   const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
   if (n >= 0 && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
 });
@@ -410,7 +510,7 @@ addEventListener('blur', () => { keys.clear(); mouseDown = false; });
 let mouseDown = false;
 const mouse = new THREE.Vector2();
 const crosshair = document.getElementById('crosshair');
-renderer.domElement.addEventListener('pointerdown', e => { if (e.button === 0) mouseDown = true; });
+renderer.domElement.addEventListener('pointerdown', e => { audio(); if (e.button === 0) mouseDown = true; });
 addEventListener('pointerup', e => { if (e.button === 0) mouseDown = false; });
 addEventListener('pointermove', e => {
   mouse.x = (e.clientX / innerWidth) * 2 - 1;
@@ -433,6 +533,7 @@ const upgradeEl = $('upgrade'), bannerEl = $('banner');
 const hpSegs = [...$('hp-segs').children];
 const damageEl = $('damage');
 const minimap = $('minimap'), mm = minimap.getContext('2d');
+const comboEl = $('combo'), odFill = $('od-fill'), odCard = $('od-card'), buffsEl = $('buffs');
 $('restart').addEventListener('click', newGame);
 setTimeout(() => $('help').classList.add('hide'), 10000);
 let lastStatus = 'playing', shake = 0, hitFlash = 0, damageFlash = 0;
@@ -449,7 +550,22 @@ function updateHud() {
   $('reload-fill').style.width = (r * 100) + '%';
   $('reload-fill').classList.toggle('ready', r >= 1);
   crosshair.style.setProperty('--p', r);
-  $('wave').textContent = `${state.wave}/${WAVES.length}`;
+  $('wave').textContent = state.wave;
+  odFill.style.width = (p.overdriveUntil > state.time ? (p.overdriveUntil - state.time) / 6 * 100 : p.charge) + '%';
+  const ready = p.charge >= 100;
+  odCard.classList.toggle('ready', ready);
+  odCard.classList.toggle('active', p.overdriveUntil > state.time);
+  if (ready && !wasReady) { sfx.ready(); toast('OVERDRIVE READY', 'PRESS SPACE'); }
+  wasReady = ready;
+  const b = [];
+  if (p.overdriveUntil > state.time) b.push(`<i style="--c:#35d0ff">OVERDRIVE ${Math.ceil(p.overdriveUntil - state.time)}</i>`);
+  if (p.rapidUntil > state.time) b.push(`<i style="--c:${PICKUPS.rapid.color}">RAPID FIRE ${Math.ceil(p.rapidUntil - state.time)}</i>`);
+  if (p.powerUntil > state.time) b.push(`<i style="--c:${PICKUPS.power.color}">POWER SHELLS ${Math.ceil(p.powerUntil - state.time)}</i>`);
+  const html = b.join('');
+  if (buffsEl.innerHTML !== html) buffsEl.innerHTML = html;
+  const left = state.time - state.lastKill;
+  comboEl.classList.toggle('on', state.combo >= 2 && left < 3.5);
+  if (state.combo >= 2) comboEl.style.setProperty('--t', Math.max(0, 1 - left / 3.5));
   $('score').textContent = state.score.toLocaleString();
   const alive = state.enemies.filter(e => e.alive).length;
   $('enemy-count').textContent = alive;
@@ -476,6 +592,7 @@ function drawMinimap() {
     if (o.type === 'rock') { mm.beginPath(); mm.arc(mx(o.x), mx(o.z), o.r * k, 0, 7); mm.fill(); }
     else mm.fillRect(mx(o.x - o.hw), mx(o.z - o.hd), o.hw * 2 * k, o.hd * 2 * k);
   }
+  for (const k of state.pickups) { mm.fillStyle = PICKUPS[k.kind].color; mm.fillRect(mx(k.x) - 3, mx(k.z) - 3, 6, 6); }
   for (const e of state.enemies) {
     mm.fillStyle = e.alive ? '#ff4d3d' : 'rgba(120,120,120,.7)';
     mm.beginPath(); mm.arc(mx(e.x), mx(e.z), 4, 0, 7); mm.fill();
@@ -489,13 +606,16 @@ function drawMinimap() {
 }
 
 function showResult(status) {
-  const won = status === 'won';
-  overlay.querySelector('.modal').classList.toggle('lost', !won);
-  $('result-tag').textContent = won ? 'MISSION COMPLETE' : 'MISSION FAILED';
-  $('result').textContent = won ? 'VICTORY' : 'DEFEATED';
+  const best = +(localStorage.getItem(BEST_KEY) || 0);
+  const isBest = state.score > best;
+  if (isBest) localStorage.setItem(BEST_KEY, state.score);
+  overlay.querySelector('.modal').classList.toggle('lost', !isBest);
+  $('result-tag').textContent = isBest ? 'NEW HIGH SCORE!' : `BEST: ${best.toLocaleString()}`;
+  $('result').textContent = `WAVE ${state.wave}`;
+  $('st-combo').textContent = 'x' + state.bestCombo;
   $('st-time').textContent = fmtTime(state.time);
   $('st-acc').textContent = stats.shots ? Math.round((stats.hits / stats.shots) * 100) + '%' : '0%';
-  $('st-wave').textContent = `${state.wave}/${WAVES.length}`;
+  $('st-wave').textContent = state.wave;
   $('st-score').textContent = state.score.toLocaleString();
   $('st-kills').textContent = state.kills;
   overlay.hidden = false;
@@ -508,7 +628,10 @@ const camTarget = new THREE.Vector3(), camLook = new THREE.Vector3();
 
 function frame(now) {
   timer.update(now);
-  const dt = Math.min(timer.getDelta(), 0.05);
+  const realDt = Math.min(timer.getDelta(), 0.05);
+  hitStop = Math.max(0, hitStop - realDt);
+  slowMo = Math.max(0, slowMo - realDt);
+  const dt = hitStop > 0 ? realDt * 0.05 : slowMo > 0 ? realDt * 0.4 : realDt;
   const s = state;
 
   if (s.status === 'playing' && s.phase === 'fight') {
@@ -523,28 +646,55 @@ function frame(now) {
     raycaster.setFromCamera(mouse, camera);
     if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) p.turret = angleTo(p.x, p.z, aimPoint.x, aimPoint.z);
 
-    if (mouseDown && tryFire(s, p, s.time)) { stats.shots++; muzzleFlash(p); shake = Math.max(shake, 0.15); }
+    if (mouseDown && tryFire(s, p, s.time)) { stats.shots++; muzzleFlash(p); shake = Math.max(shake, 0.25); sfx.fire(); }
     const before = new Map(s.enemies.map(e => [e.id, e.lastFire]));
     updateEnemies(s, dt, s.time);
-    for (const e of s.enemies) if (e.lastFire !== before.get(e.id)) muzzleFlash(e);
+    for (const e of s.enemies) if (e.lastFire !== before.get(e.id)) { muzzleFlash(e); sfx.enemyFire(); }
 
     for (const ev of updateShells(s, dt)) {
       if (ev.type === 'hit') {
         explosion(ev.x, ev.z, false);
-        if (ev.target.team === 'enemy') { stats.hits++; hitFlash = 0.12; }
-        else { damageFlash = 1; shake = Math.max(shake, 0.5); }
+        const v = tankViews.get(ev.target.id); if (v) v.flash = 1;
+        if (ev.target.team === 'enemy') {
+          if (!ev.splash) stats.hits++;
+          hitFlash = 0.12;
+          popText(ev.x, 2.5, ev.z, (ev.crit ? 'CRIT ' : '') + Math.round(ev.amount), ev.crit ? 'crit' : '');
+          sfx.hit(ev.crit);
+          if (ev.crit) { debris(ev.x, ev.z, 6, 0xfff07a); shake = Math.max(shake, 0.4); }
+        } else {
+          damageFlash = 1; shake = Math.max(shake, 0.6); sfx.hurt();
+          popText(ev.x, 2.5, ev.z, '-' + Math.round(ev.amount), 'hurt');
+        }
       } else if (ev.type === 'wall') dust(ev.x, ev.z);
-      else if (ev.type === 'blast') fireball(ev.x, 1, ev.z, ev.radius, 0xff7a22);
+      else if (ev.type === 'blast') { fireball(ev.x, 1, ev.z, ev.radius, 0xff7a22); shockwave(ev.x, ev.z, ev.radius); }
       else if (ev.type === 'kill') {
+        const big = ev.target.kind === 'boss' || ev.target.kind === 'heavy';
         explosion(ev.x, ev.z, true);
+        shockwave(ev.x, ev.z, big ? 10 : 6);
+        debris(ev.x, ev.z, big ? 30 : 16);
         wreck(tankViews.get(ev.target.id));
-        shake = Math.max(shake, 0.8);
-        if (ev.target.team === 'enemy') toast(`${ENEMY_TYPES[ev.target.kind].name.toUpperCase()} DESTROYED`, '+' + ev.target.score);
-        else toast('YOUR TANK WAS DESTROYED', '', true);
+        shake = Math.max(shake, big ? 1.6 : 1);
+        hitStop = big ? 0.18 : 0.07;
+        sfx.kill(big);
+        if (ev.target.team === 'enemy') {
+          popText(ev.x, 3.5, ev.z, '+' + ev.gained, 'score');
+          toast(`${ENEMY_TYPES[ev.target.kind].name.toUpperCase()} DESTROYED`, '+' + ev.gained);
+          if (ev.combo >= 2) {
+            comboEl.innerHTML = `<b>x${Math.min(ev.combo, 8)}</b><span>${COMBO_NAMES[Math.min(ev.combo, 7)]}</span><i></i>`;
+            comboEl.classList.remove('bump'); void comboEl.offsetWidth; comboEl.classList.add('bump');
+            sfx.combo(ev.combo);
+          }
+          if (ev.target.kind === 'boss') { slowMo = 0.8; toast('BOSS DOWN', '+' + ev.gained); }
+        } else { toast('YOUR TANK WAS DESTROYED', '', true); slowMo = 1.2; }
       }
     }
+    for (const k of updatePickups(s, dt)) {
+      sfx.pickup();
+      shockwave(k.x, k.z, 3, new THREE.Color(PICKUPS[k.kind].color).getHex());
+      popText(k.x, 2.5, k.z, PICKUPS[k.kind].name, 'pick');
+    }
     updateStatus(s);
-    if (updateWave(s) === 'cleared') { toast(`WAVE ${s.wave} CLEARED`, '+30 ARMOR'); setTimeout(() => { if (state === s && s.phase === 'upgrade') showUpgrades(); }, 1200); }
+    if (updateWave(s) === 'cleared') { toast(`WAVE ${s.wave} CLEARED`, '+20 ARMOR'); setTimeout(() => { if (state === s && s.phase === 'upgrade') showUpgrades(); }, 1200); }
     updateHud();
   }
 
@@ -562,7 +712,35 @@ function frame(now) {
     v.fg.scale.x = Math.max(0.001, f);
     v.fg.position.x = -1.08 * (1 - f);
     v.bar.visible = !v.dead;
+    if (v.flash > 0 && !v.dead) {
+      v.flash = Math.max(0, v.flash - dt * 8);
+      eachMaterial(v.root, m => { if (m.name !== 'marker' && m.emissive) { m.emissive.setRGB(v.flash, v.flash * 0.9, v.flash * 0.8); } });
+    }
+    if (v.aura) {
+      const od = t.overdriveUntil > s.time;
+      v.aura.visible = od;
+      if (od) { v.aura.rotation.z += dt * 3; v.aura.material.opacity = 0.5 + 0.4 * Math.sin(s.time * 12); }
+    }
   }
+  // pickups: spinning glowing crates
+  const livePick = new Set();
+  for (const k of s.pickups) {
+    livePick.add(k.id);
+    let m = pickupViews.get(k.id);
+    if (!m) {
+      const c = new THREE.Color(PICKUPS[k.kind].color);
+      m = new THREE.Group();
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1.6 }));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1, 1.25, 32), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = -0.9;
+      m.add(cube, ring); m.userData.cube = cube;
+      world.add(m); pickupViews.set(k.id, m);
+    }
+    m.position.set(k.x, 1.1 + Math.sin(s.time * 4 + k.id) * 0.2, k.z);
+    m.userData.cube.rotation.set(s.time * 1.5, s.time * 2, 0);
+    m.visible = k.life > 3 || Math.sin(s.time * 20) > 0;
+  }
+  for (const [id, m] of pickupViews) if (!livePick.has(id)) { world.remove(m); pickupViews.delete(id); }
   // shells (tracers)
   const live = new Set();
   for (const sh of s.shells) {
@@ -584,6 +762,7 @@ function frame(now) {
   crosshair.classList.toggle('hit', hitFlash > 0);
   damageFlash = Math.max(0, damageFlash - dt * 2);
   damageEl.style.opacity = Math.max(damageFlash, s.player.alive && s.player.hp <= 25 ? 0.35 : 0);
+  document.body.classList.toggle('od', s.player.overdriveUntil > s.time);
 
   // camera follows the player, with a little shake
   camTarget.set(s.player.x, 0, s.player.z).add(CAM_OFFSET);

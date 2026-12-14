@@ -20,9 +20,9 @@ function bare() {
 test('createGame makes a fresh playing state', () => {
   const s = createGame(42);
   assert.equal(s.status, 'playing');
-  assert.equal(s.enemies.length, 3);
+  assert.equal(s.enemies.length, WAVES[0].length);
   assert.equal(s.player.hp, MAX_HP);
-  assert.ok(s.enemies.every(e => e.alive && e.hp === MAX_HP));
+  assert.ok(s.enemies.every(e => e.alive && e.hp === e.maxHp));
   assert.equal(s.shells.length, 0);
   assert.ok(s.obstacles.length > 0);
 });
@@ -121,7 +121,7 @@ test('enemy shells do not hurt other enemies', () => {
   s.player.x = 20; s.player.z = 20;
   tryFire(s, a, 1);
   for (let i = 0; i < 30; i++) updateShells(s, 0.02);
-  assert.equal(b.hp, MAX_HP);
+  assert.equal(b.hp, b.maxHp);
 });
 
 test('status: lost when player dies', () => {
@@ -189,7 +189,7 @@ test('easy drive still blocked by walls', () => {
 });
 
 test('enemy shells do small damage, player shells kill an enemy in 3 hits', () => {
-  assert.equal(ENEMY_DAMAGE, 10);
+  assert.equal(ENEMY_DAMAGE, 12);
   assert.equal(Math.ceil(MAX_HP / SHELL_DAMAGE), 3);
   const s = bare();
   const e = s.enemies[0];
@@ -290,13 +290,67 @@ test('choosing an upgrade applies it and starts the next wave', () => {
   assert.deepEqual(s.enemies.map(e => e.kind), WAVES[1]);
 });
 
-test('clearing the last wave wins the game', () => {
+test('waves never end: after wave 10 they keep coming, bigger and tougher', () => {
   const s = createGame(3);
-  for (let w = 1; w < WAVES.length; w++) { killAll(s); updateWave(s); chooseUpgrade(s, s.offer[0]); }
-  assert.equal(s.wave, WAVES.length);
-  killAll(s);
-  assert.equal(updateWave(s), 'won');
-  assert.equal(s.status, 'won');
+  for (let w = 1; w <= 14; w++) { killAll(s); assert.equal(updateWave(s), 'cleared'); chooseUpgrade(s, s.offer[0]); }
+  assert.equal(s.wave, 15);
+  assert.equal(s.status, 'playing');
+  assert.ok(s.enemies.length >= 8);
+  assert.ok(s.enemies.some(e => e.kind === 'boss'));
+  const t = s.enemies.find(e => e.kind === 'trooper' || e.kind === 'scout');
+  assert.ok(t.maxHp > ENEMY_TYPES[t.kind].hp);
+});
+
+test('quick kills build a combo that multiplies score', () => {
+  const s = createGame(3);
+  s.obstacles = [];
+  const [a, b] = s.enemies;
+  a.hp = 1; b.hp = 1;
+  s.player.x = 0; s.player.z = 10; s.player.lastFire = -9; s.player.crit = 0;
+  a.x = 0; a.z = 0; b.x = 0; b.z = 0.01;
+  s.player.turret = Math.PI / 2;
+  tryFire(s, s.player, 0);
+  for (let i = 0; i < 40; i++) updateShells(s, 0.02);
+  s.player.lastFire = -9;
+  b.x = 0; b.z = 0;
+  tryFire(s, s.player, 1);
+  for (let i = 0; i < 40; i++) updateShells(s, 0.02);
+  assert.equal(s.kills, 2);
+  assert.equal(s.combo, 2);
+  assert.equal(s.score, a.score + b.score * 2);
+});
+
+test('overdrive needs a full meter and gives triple fast fire', async () => {
+  const { activateOverdrive } = await import('../src/logic.js');
+  const s = createGame(3);
+  assert.equal(activateOverdrive(s), false);
+  s.player.charge = 100;
+  assert.ok(activateOverdrive(s));
+  assert.equal(s.player.charge, 0);
+  s.player.lastFire = -9;
+  tryFire(s, s.player, s.time);
+  assert.equal(s.shells.length, 3);
+});
+
+test('driving over a pickup collects it', async () => {
+  const { updatePickups } = await import('../src/logic.js');
+  const s = createGame(3);
+  s.player.hp = 20;
+  s.pickups.push({ id: 1, kind: 'repair', x: s.player.x + 1, z: s.player.z, life: 5 });
+  const got = updatePickups(s, 0.1);
+  assert.equal(got.length, 1);
+  assert.equal(s.player.hp, 55);
+  assert.equal(s.pickups.length, 0);
+});
+
+test('epic upgrade cards apply twice', () => {
+  const s = createGame(3);
+  killAll(s); updateWave(s);
+  s.offer = ['damage', 'reload', 'speed']; s.rarity = { damage: 2 };
+  const d = s.player.damage;
+  chooseUpgrade(s, 'damage');
+  assert.ok(Math.abs(s.player.damage - d * 1.25 * 1.25) < 1e-9);
+  assert.equal(s.upgrades.damage, 2);
 });
 
 test('maxed upgrades are not offered again', () => {

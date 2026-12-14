@@ -134,3 +134,45 @@ body.playing #crosshair { display: block; }
 .card-up b { font-size: 19px; }
 .card-up span { font-size: 14px; color: #c5d0db; line-height: 1.35; }
 .card-up em { font-style: normal; font-size: 11px; letter-spacing: 1.5px; color: var(--ally); font-weight: 700; text-transform: uppercase; }
+
+/* ---------- overdrive meter ---------- */
+#od-card kbd { font-size: 9px; padding: 0 4px; margin-left: 4px; }
+#od-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+#od-fill { height: 100%; width: 0; background: linear-gradient(90deg, #1a8fd0, #35d0ff); transition: width .1s; }
+#od-card.ready #od-fill { background: linear-gradient(90deg, #35d0ff, #c4f3ff); box-shadow: 0 0 12px #35d0ff; animation: odpulse .5s infinite alternate; }
+#od-card.ready .label { color: #35d0ff; }
+#od-card.active #od-fill { background: linear-gradient(90deg, #ff7ae0, #35d0ff); }
+@keyframes odpulse { to { filter: brightness(1.8); } }
+body.od #damage { opacity: 1 !important; background: radial-gradient(ellipse at center, transparent 55%, rgba(53,208,255,.35) 100%); }
+
+/* ---------- buffs ---------- */
+#buffs { position: fixed; left: 50%; bottom: 70px; transform: translateX(-50%); display: flex; gap: 8px; pointer-events: none; z-index: 5; }
+#buffs i { font-style: normal; font: 800 12px/1 system-ui, sans-serif; letter-spacing: .1em; color: #0b0f14; background: var(--c); padding: 6px 10px; border-radius: 6px; box-shadow: 0 0 14px var(--c); }
+
+/* ---------- combo ---------- */
+#combo { position: fixed; right: 40px; top: 40%; text-align: right; pointer-events: none; opacity: 0; transition: opacity .3s; z-index: 6; }
+#combo.on { opacity: 1; }
+#combo b { display: block; font: 900 64px/1 system-ui, sans-serif; color: #ffd23a; text-shadow: 0 0 20px rgba(255,160,0,.8), 0 4px 0 #8a4a00; font-style: italic; }
+#combo span { display: block; font: 800 18px/1.3 system-ui, sans-serif; letter-spacing: .15em; color: #fff; text-shadow: 0 2px 8px #000; }
+#combo i { display: block; height: 4px; margin-top: 6px; margin-left: auto; width: calc(var(--t, 1) * 160px); background: #ffd23a; border-radius: 2px; }
+#combo.bump b { animation: bump .35s cubic-bezier(.2, 2, .4, 1); }
+@keyframes bump { from { transform: scale(1.9) rotate(-6deg); } to { transform: scale(1); } }
+
+/* ---------- floating numbers ---------- */
+.pop { position: fixed; transform: translate(-50%, -50%); pointer-events: none; z-index: 7;
+  font: 900 20px/1 system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 #000, 0 0 8px rgba(0,0,0,.6);
+  animation: pop .9s ease-out forwards; }
+.pop.crit { color: #ffe14a; font-size: 30px; }
+.pop.hurt { color: #ff5a4a; }
+.pop.score { color: #7dffb0; font-size: 26px; }
+.pop.pick { color: #35d0ff; font-size: 18px; letter-spacing: .1em; }
+@keyframes pop { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.4); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1.3); } 30% { transform: translate(-50%, -80%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -220%) scale(.9); } }
+
+/* ---------- card rarity ---------- */
+.card-up { position: relative; }
+.card-up .rar { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); font: 900 11px/1 system-ui, sans-serif; letter-spacing: .15em; font-style: normal; padding: 5px 10px; border-radius: 4px; white-space: nowrap; }
+.card-up.r2 { border-color: #b455ff !important; box-shadow: 0 0 24px rgba(180,85,255,.45); }
+.card-up.r2 .rar { background: #b455ff; color: #fff; }
+.card-up.r3 { border-color: #ffb21f !important; box-shadow: 0 0 34px rgba(255,178,31,.6); animation: legend 1s infinite alternate; }
+.card-up.r3 .rar { background: linear-gradient(90deg, #ffb21f, #ffe27a); color: #2a1a00; }
+@keyframes legend { to { box-shadow: 0 0 50px rgba(255,178,31,.9); } }
