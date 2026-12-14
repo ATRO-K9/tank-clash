@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Tank Clash</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="src/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./node_modules/three/build/three.module.js",
+        "three/addons/": "./node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <div id="hp"><div id="hp-label">ARMOR</div><div id="hp-bar"><div id="hp-fill"></div></div></div>
+    <div id="enemies">Enemies left: <b id="enemy-count">3</b></div>
+  </div>
+  <div id="help">WASD: drive &nbsp;·&nbsp; Mouse: aim &nbsp;·&nbsp; Click: fire &nbsp;·&nbsp; R: restart</div>
+  <div id="loading">Loading…</div>
+  <div id="overlay" hidden>
+    <div id="panel">
+      <h1 id="result">Victory!</h1>
+      <p id="result-sub"></p>
+      <button id="restart">Restart</button>
+    </div>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+# Wall segment 4 long (X), 1 thick, 1.6 tall, base at z=0.
+wall = box(4, 1, 1.6, z0=0)
+  | bevel(vertical, 0.08)
+  | mat("brick", color=(0.66, 0.42, 0.3), metallic=0.0, roughness=0.85)
+cap = box(4.2, 1.2, 0.2, z0=1.55)
+  | mat("stone", color=(0.75, 0.73, 0.68), metallic=0.0, roughness=0.8)

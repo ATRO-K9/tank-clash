@@ -1,0 +1,21 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2a1b; font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
+canvas { display: block; cursor: crosshair; }
+
+#hud { position: fixed; top: 16px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; color: #fff; text-shadow: 0 2px 3px #0008; }
+#hp { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: 1px; }
+#hp-bar { width: 220px; height: 18px; background: #0007; border: 2px solid #fff; border-radius: 10px; overflow: hidden; }
+#hp-fill { height: 100%; width: 100%; background: linear-gradient(#7ee86a, #3fae32); transition: width .15s; }
+#hp-fill.low { background: linear-gradient(#ff8a6a, #d23a22); }
+#enemies { font-size: 20px; font-weight: 600; background: #0006; padding: 6px 14px; border-radius: 10px; }
+
+#help { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: #fff; background: #0006; padding: 6px 14px; border-radius: 10px; font-size: 14px; pointer-events: none; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font-size: 28px; }
+
+#overlay { position: fixed; inset: 0; display: grid; place-items: center; background: #0008; }
+#overlay[hidden] { display: none; }
+#panel { background: linear-gradient(#fdf6e3, #e9dcb8); border: 4px solid #5a3e1b; border-radius: 18px; padding: 28px 48px; text-align: center; box-shadow: 0 12px 40px #000a; }
+#panel h1 { margin: 0 0 6px; font-size: 44px; color: #5a3e1b; }
+#panel p { margin: 0 0 22px; color: #6b5532; font-size: 18px; }
+#restart { font: 700 22px "Segoe UI", sans-serif; padding: 12px 40px; border: 0; border-radius: 12px; cursor: pointer; color: #fff; background: linear-gradient(#5fc14d, #2f8a22); box-shadow: 0 4px 0 #1f5c16; }
+#restart:hover { filter: brightness(1.1); }
+#restart:active { transform: translateY(3px); box-shadow: 0 1px 0 #1f5c16; }

@@ -1,0 +1,21 @@
+{
+  "name": "game.lk",
+  "version": "1.0.0",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "start": "node server.js",
+    "models": "sh models/build.sh"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "type": "module"
+}

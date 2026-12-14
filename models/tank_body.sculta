@@ -1,0 +1,11 @@
+# Tank body (hull + treads). Faces +X. Z-up, base at z=0.
+hull = box(2.8, 1.6, 0.6, z0=0.35)
+  | bevel(vertical, 0.15, segs=2)
+  | mat("hull", color=(0.85, 0.85, 0.85), metallic=0.3, roughness=0.6)
+_tr = box(3.2, 0.5, 0.55, z0=0.0) | bevel(vertical, 0.2, segs=3)
+tread_l = _tr | move(0, 0.95, 0)
+  | mat("tread", color=(0.12, 0.12, 0.13), metallic=0.2, roughness=0.9)
+tread_r = _tr | move(0, -0.95, 0)
+  | mat("tread", color=(0.12, 0.12, 0.13), metallic=0.2, roughness=0.9)
+front_plate = box(0.3, 1.5, 0.35, z0=0.4) | move(1.45, 0, 0)
+  | mat("plate", color=(0.6, 0.6, 0.6), metallic=0.5, roughness=0.5)
