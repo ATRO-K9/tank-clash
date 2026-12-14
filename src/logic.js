@@ -15,7 +15,19 @@ export const SPLASH_SHARE = 0.5;     // splash hits do this share of the shell d
 export const PLAYER_BASE = {
   hp: 100, speed: 9, reload: 0.6, damage: 35, shellSpeed: 32,
   multishot: 1, multiSpread: 0.09, splash: 0, armor: 0,
-  regenRate: 3, regenDelay: 5, crit: 0.1,
+  regenRate: 3, regenDelay: 5, crit: 0.1, heatPerShot: 32,
+};
+// Gun heat: every shot adds heat; at 100 the gun locks until it cools right down.
+export const HEAT_COOL = 26;          // heat lost per second
+export const OVERHEAT_COOL = 45;      // heat lost per second while locked
+// Hull armor by where a shell lands. Front is strong, rear is weak: flank your targets.
+export const FACING = { front: 0.6, side: 1, rear: 1.6 };
+export const PLAYER_FACING = { front: 0.8, side: 1, rear: 1.3 };
+// Difficulty multiplies enemy armor and damage.
+export const DIFFICULTY = {
+  normal: { name: 'Normal', hp: 1, dmg: 1 },
+  hard:   { name: 'Hard',   hp: 1.25, dmg: 1.2 },
+  brutal: { name: 'Brutal', hp: 1.6, dmg: 1.45 },
 };
 export const COMBO_WINDOW = 3.5;     // seconds between kills to keep a combo going
 export const OVERDRIVE_TIME = 6;     // seconds Overdrive lasts
@@ -38,9 +50,13 @@ export const REGEN_RATE = PLAYER_BASE.regenRate;
 export const ENEMY_TYPES = {
   scout:   { name: 'Scout',   hp: 55,  speed: 8.5, turn: 3.0, turretTurn: 2.2, reload: 1.2, damage: 7,  range: 16, keep: [5, 9],   spread: 0.16, shellSpeed: 30, size: 0.8,  score: 50 },
   trooper: { name: 'Trooper', hp: 100, speed: 5.5, turn: 2.0, turretTurn: 1.5, reload: 1.8, damage: 12, range: 20, keep: [9, 15],  spread: 0.14, shellSpeed: 32, size: 1,    score: 100 },
-  heavy:   { name: 'Heavy',   hp: 260, speed: 3.6, turn: 1.3, turretTurn: 1.0, reload: 2.6, damage: 20, range: 18, keep: [6, 11],  spread: 0.10, shellSpeed: 28, size: 1.25, score: 250 },
+  heavy:   { name: 'Heavy',   hp: 260, speed: 3.6, turn: 1.3, turretTurn: 1.0, reload: 2.6, damage: 20, range: 18, keep: [6, 11],  spread: 0.10, shellSpeed: 28, size: 1.25, score: 250, front: 0.3 },
   sniper:  { name: 'Sniper',  hp: 70,  speed: 4.5, turn: 1.6, turretTurn: 1.0, reload: 3.0, damage: 22, range: 32, keep: [18, 26], spread: 0.03, shellSpeed: 48, size: 0.95, score: 200 },
-  boss:    { name: 'Boss',    hp: 1100, speed: 3.0, turn: 1.0, turretTurn: 1.1, reload: 1.9, damage: 14, range: 24, keep: [9, 14],  spread: 0.08, shellSpeed: 30, size: 1.45, score: 1500, multishot: 3, multiSpread: 0.22 },
+  boss:    { name: 'Boss',    hp: 1100, speed: 3.0, turn: 1.0, turretTurn: 1.1, reload: 1.9, damage: 14, range: 24, keep: [9, 14],  spread: 0.08, shellSpeed: 30, size: 1.45, score: 1500, multishot: 3, multiSpread: 0.22, front: 0.35 },
+  // lobs shells over cover at where you are standing: a red circle shows where it will land
+  mortar:  { name: 'Mortar',  hp: 80,  speed: 4,   turn: 1.6, turretTurn: 1.4, reload: 3.6, damage: 24, range: 36, keep: [17, 25], spread: 0,    shellSpeed: 0,  size: 0.95, score: 250, indirect: true, blast: 3.2 },
+  // repairs nearby enemies; kill it first
+  medic:   { name: 'Medic',   hp: 90,  speed: 5.5, turn: 2.0, turretTurn: 1.2, reload: 2.6, damage: 6,  range: 16, keep: [12, 18], spread: 0.15, shellSpeed: 30, size: 0.9,  score: 300, heal: 16, healRange: 11 },
 };
 export const ENEMY_DAMAGE = ENEMY_TYPES.trooper.damage;
 
@@ -49,16 +65,16 @@ export const ENEMY_DAMAGE = ENEMY_TYPES.trooper.damage;
 export const WAVES = [
   ['trooper', 'scout', 'trooper', 'trooper'],
   ['scout', 'trooper', 'scout', 'trooper', 'scout'],
-  ['trooper', 'scout', 'sniper', 'trooper', 'scout', 'trooper'],
-  ['heavy', 'scout', 'trooper', 'scout', 'heavy', 'trooper'],
-  ['scout', 'trooper', 'boss', 'scout', 'trooper'],
-  ['trooper', 'sniper', 'scout', 'trooper', 'sniper', 'scout', 'heavy'],
-  ['heavy', 'trooper', 'sniper', 'heavy', 'trooper', 'sniper', 'scout', 'trooper'],
-  ['scout', 'heavy', 'scout', 'sniper', 'heavy', 'scout', 'trooper', 'sniper', 'heavy'],
-  ['heavy', 'sniper', 'trooper', 'heavy', 'sniper', 'scout', 'heavy', 'sniper', 'trooper', 'scout'],
-  ['scout', 'heavy', 'sniper', 'boss', 'scout', 'heavy', 'sniper', 'scout', 'trooper', 'boss'],
+  ['trooper', 'scout', 'mortar', 'trooper', 'scout', 'trooper'],
+  ['heavy', 'medic', 'trooper', 'scout', 'heavy', 'trooper'],
+  ['scout', 'trooper', 'boss', 'medic', 'scout', 'trooper'],
+  ['trooper', 'sniper', 'mortar', 'trooper', 'sniper', 'scout', 'heavy'],
+  ['heavy', 'medic', 'sniper', 'heavy', 'trooper', 'mortar', 'scout', 'trooper'],
+  ['scout', 'heavy', 'medic', 'sniper', 'heavy', 'mortar', 'trooper', 'sniper', 'heavy'],
+  ['heavy', 'sniper', 'medic', 'heavy', 'mortar', 'scout', 'heavy', 'mortar', 'trooper', 'scout'],
+  ['scout', 'heavy', 'medic', 'boss', 'mortar', 'heavy', 'sniper', 'medic', 'trooper', 'boss'],
 ];
-const MIX = ['scout', 'scout', 'trooper', 'trooper', 'heavy', 'sniper'];
+const MIX = ['scout', 'scout', 'trooper', 'trooper', 'heavy', 'sniper', 'mortar', 'medic'];
 export function waveList(wave, rand = Math.random) {
   if (wave <= WAVES.length) return WAVES[wave - 1];
   const n = Math.min(16, 8 + Math.floor((wave - 10) * 0.7));
@@ -83,6 +99,7 @@ export const UPGRADES = [
   { id: 'armor',   name: 'Composite Plating', desc: 'Take 12% less damage',            max: 4, apply: p => { p.armor = Math.min(0.6, p.armor + 0.12); } },
   { id: 'velocity',name: 'Velocity Rounds',   desc: '+25% shell speed',                max: 3, apply: p => { p.shellSpeed *= 1.25; } },
   { id: 'splash',  name: 'Explosive Shells',  desc: 'Shells blast nearby enemies',     max: 3, apply: p => { p.splash += 2.5; } },
+  { id: 'cooling', name: 'Coolant System',    desc: 'Gun heats up 20% slower',         max: 3, apply: p => { p.heatPerShot *= 0.8; } },
   { id: 'crit',    name: 'Targeting AI',      desc: '+10% chance of a 2.5x CRIT hit',  max: 4, apply: p => { p.crit += 0.1; } },
   { id: 'vamp',    name: 'Salvage Rig',       desc: 'Each kill repairs 8 armor',       max: 3, apply: p => { p.vamp += 8; } },
   { id: 'repair',  name: 'Field Repair',      desc: 'Repair all armor now',            max: 99, apply: p => { p.hp = p.maxHp; } },
@@ -114,6 +131,7 @@ function makePlayer(x, z, angle) {
     speed: b.speed, turn: 2.6, reload: b.reload, damage: b.damage, shellSpeed: b.shellSpeed,
     multishot: b.multishot, multiSpread: b.multiSpread, splash: b.splash, armor: b.armor,
     regenRate: b.regenRate, regenDelay: b.regenDelay, crit: b.crit, vamp: 0,
+    heat: 0, overheated: false, heatPerShot: b.heatPerShot, facing: PLAYER_FACING,
     charge: 0, overdriveUntil: -1, rapidUntil: -1, powerUntil: -1,
     ai: null,
   };
@@ -129,6 +147,8 @@ export function makeEnemy(id, kind, x, z, angle = -Math.PI / 2) {
     speed: t.speed, turn: t.turn, turretTurn: t.turretTurn, reload: t.reload, damage: t.damage,
     shellSpeed: t.shellSpeed, range: t.range, keep: t.keep, spread: t.spread,
     multishot: t.multishot ?? 1, multiSpread: t.multiSpread ?? 0, splash: 0, armor: 0, score: t.score,
+    facing: { ...FACING, front: t.front ?? FACING.front },
+    indirect: !!t.indirect, blast: t.blast || 0, heal: t.heal || 0, healRange: t.healRange || 0, healing: [],
     ai: { tx: x, tz: z, retarget: 0, stuck: 0, awake: false, wakeAt: 0 },
   };
 }
@@ -162,8 +182,10 @@ const SPAWN_POINTS = [];
 for (const z of [-25.5, -21]) for (let x = -24; x <= 24; x += 4.8) SPAWN_POINTS.push([x, z]);
 for (const z of [-16, -11]) for (const x of [-26.5, 26.5]) SPAWN_POINTS.push([x, z]);
 
-export function createGame(seed = Date.now()) {
+export function createGame(seed = Date.now(), difficulty = 'normal') {
   const s = {
+    difficulty: DIFFICULTY[difficulty] ? difficulty : 'normal',
+    strikes: [], nextStrikeId: 1,
     rand: rng(seed),
     time: 0,
     status: 'playing',       // 'playing' | 'won' | 'lost'
@@ -213,6 +235,7 @@ export function startWave(s) {
   s.enemies = s.enemies.filter(e => e.alive);
   s.shells = [];
   s.pickups = [];
+  s.strikes = [];
   const list = waveList(s.wave, s.rand);
   const gap = wakeGap(s.wave);
   // try spawn points in a shuffled order so waves look different
@@ -223,8 +246,9 @@ export function startWave(s) {
       ?? points.find(([x, z]) => isFree(s, x, z, r))
       ?? points[i % points.length];
     const e = makeEnemy('e' + s.nextEnemyId++, kind, spot[0], spot[1]);
-    e.hp = e.maxHp = e.maxHp * waveHp(s.wave);
-    e.damage *= waveDmg(s.wave);
+    const d = DIFFICULTY[s.difficulty];
+    e.hp = e.maxHp = e.maxHp * waveHp(s.wave) * d.hp;
+    e.damage *= waveDmg(s.wave) * d.dmg;
     e.ai.wakeAt = s.time + WAVE_COUNTDOWN + i * gap;
     s.enemies.push(e);
   });
@@ -306,7 +330,12 @@ export function tryFire(s, tank, now, spread = 0) {
   const od = tank.overdriveUntil > s.time;
   const reload = tank.reload * (od ? 0.35 : 1) * (tank.rapidUntil > s.time ? 0.5 : 1);
   if (now - tank.lastFire < reload) return null;
+  if (tank.overheated) return null;
   tank.lastFire = now;
+  if (tank.heatPerShot && !od) {
+    tank.heat += tank.heatPerShot;
+    if (tank.heat >= 100) { tank.heat = 100; tank.overheated = true; }
+  }
   const n = (tank.multishot || 1) + (od ? 2 : 0);
   const power = tank.powerUntil > s.time ? 1.6 : 1;
   const wobble = spread ? (s.rand() * 2 - 1) * spread : 0;
@@ -339,15 +368,22 @@ function pointBlocked(x, z, obstacles) {
 }
 
 // Apply damage to a tank; pushes 'hit' / 'kill' events and adds score for kills.
-function damageTank(s, t, amount, events, x, z, splash = false, crit = false) {
+// Which side of tank t a shell coming from (fx, fz) hits: 'front' | 'side' | 'rear'.
+export function hitSide(t, fx, fz) {
+  const d = Math.abs(wrap(angleTo(t.x, t.z, fx, fz) - t.angle));
+  return d < 0.9 ? 'front' : d > 2.25 ? 'rear' : 'side';
+}
+
+function damageTank(s, t, amount, events, x, z, splash = false, crit = false, side = null) {
   if (!t.alive) return;
   const shield = t.overdriveUntil > s.time ? 0.5 : 1;
-  const dealt = amount * (1 - (t.armor || 0)) * shield;
+  const face = side && t.facing ? t.facing[side] : 1;
+  const dealt = amount * (1 - (t.armor || 0)) * shield * face;
   t.hp = Math.max(0, t.hp - dealt);
   if (t.hp < 1e-9) t.hp = 0;
   t.lastHit = s.time;
   if (t.ai) t.ai.awake = true; // a hit always wakes an enemy
-  events.push({ type: 'hit', x, z, target: t, splash, crit, amount: dealt });
+  events.push({ type: 'hit', x, z, target: t, splash, crit, side, amount: dealt });
   const p = s.player;
   if (t.team === 'enemy' && p.overdriveUntil <= s.time) p.charge = Math.min(100, p.charge + dealt * 0.22);
   if (t.hp === 0) {
@@ -398,7 +434,8 @@ export function updateShells(s, dt) {
       for (const t of allTanks(s)) {
         if (!t.alive || t.id === sh.owner || t.team === sh.team) continue;
         if (Math.hypot(sh.x - t.x, sh.z - t.z) < t.r) {
-          damageTank(s, t, sh.damage ?? 10, events, sh.x, sh.z, false, !!sh.crit);
+          const side = hitSide(t, sh.x - sh.vx * 0.06, sh.z - sh.vz * 0.06);
+          damageTank(s, t, sh.damage ?? 10, events, sh.x, sh.z, false, !!sh.crit, side);
           explode(s, sh, sh.x, sh.z, events, t);
           done = true; break;
         }
@@ -605,10 +642,44 @@ export function updateEnemies(s, dt, now) {
     const step = e.turretTurn * dt;
     e.turret = wrap(e.turret + Math.max(-step, Math.min(step, tdiff)));
 
-    if (engaged && Math.abs(tdiff) < 0.12 && lineOfSight(s, e.x, e.z, p.x, p.z)) {
+    if (e.heal) { // repair nearby friends
+      e.healing = [];
+      for (const o of s.enemies) {
+        if (o === e || !o.alive || !o.ai.awake || o.hp >= o.maxHp) continue;
+        if (Math.hypot(o.x - e.x, o.z - e.z) > e.healRange) continue;
+        o.hp = Math.min(o.maxHp, o.hp + e.heal * dt);
+        e.healing.push(o.id);
+      }
+    }
+    if (e.indirect) { // mortar: no line of sight needed, aims where you are now
+      if (engaged && Math.abs(tdiff) < 0.3 && now - e.lastFire >= e.reload) {
+        e.lastFire = now;
+        const a = s.rand() * Math.PI * 2, off = s.rand() * 1.5;
+        s.strikes.push({
+          id: s.nextStrikeId++, x: p.x + Math.cos(a) * off, z: p.z + Math.sin(a) * off,
+          at: s.time + STRIKE_DELAY, r: e.blast, damage: e.damage, born: s.time,
+        });
+      }
+    } else if (engaged && Math.abs(tdiff) < 0.12 && lineOfSight(s, e.x, e.z, p.x, p.z)) {
       tryFire(s, e, now, e.spread);
     }
   }
+}
+
+// Mortar strikes land after a delay and hurt every tank inside the circle (enemies take half).
+export const STRIKE_DELAY = 1.7;
+export function updateStrikes(s) {
+  const events = [];
+  s.strikes = s.strikes.filter(k => {
+    if (s.time < k.at) return true;
+    events.push({ type: 'strike', x: k.x, z: k.z, radius: k.r });
+    for (const t of allTanks(s)) {
+      if (!t.alive || Math.hypot(t.x - k.x, t.z - k.z) > k.r + t.r * 0.5) continue;
+      damageTank(s, t, k.damage * (t.team === 'enemy' ? 0.5 : 1), events, t.x, t.z, true);
+    }
+    return false;
+  });
+  return events;
 }
 
 // Destroyed enemies sometimes drop a pickup. Bigger tanks drop more often.
@@ -649,6 +720,10 @@ export function activateOverdrive(s) {
 // Player armor slowly repairs after a few seconds without being hit.
 export function updatePlayer(s, dt) {
   const p = s.player;
+  if (p.heat > 0) {
+    p.heat = Math.max(0, p.heat - (p.overheated ? OVERHEAT_COOL : HEAT_COOL) * dt);
+    if (p.heat === 0) p.overheated = false;
+  }
   if (s.phase === 'fight' && p.alive && p.hp < p.maxHp && s.time - p.lastHit >= p.regenDelay) {
     p.hp = Math.min(p.maxHp, p.hp + p.regenRate * dt);
   }

@@ -92,8 +92,8 @@ body.playing #crosshair { display: block; }
 .stats div { background: rgba(10, 14, 19, .9); padding: 12px 6px; display: flex; flex-direction: column; gap: 6px; }
 .stats .label { font-size: 9px; }
 .stats b { font-size: 20px; font-variant-numeric: tabular-nums; }
-#restart { font: 700 16px var(--font); letter-spacing: 3px; text-transform: uppercase; padding: 14px 54px; border: 0; border-radius: 12px; cursor: pointer; color: #04121a; background: linear-gradient(135deg, #5fe0ff, #1fa8e0); box-shadow: 0 8px 24px rgba(53, 208, 255, .35); transition: transform .1s, box-shadow .2s; }
-#restart:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(53, 208, 255, .5); }
+#restart, #resume, #p-restart { font: 700 16px var(--font); letter-spacing: 3px; text-transform: uppercase; padding: 14px 54px; border: 0; border-radius: 12px; cursor: pointer; color: #04121a; background: linear-gradient(135deg, #5fe0ff, #1fa8e0); box-shadow: 0 8px 24px rgba(53, 208, 255, .35); transition: transform .1s, box-shadow .2s; }
+#restart:hover, #resume:hover, #p-restart:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(53, 208, 255, .5); }
 #restart:active { transform: translateY(1px); }
 .hint { margin-top: 12px; font-size: 12px; color: var(--muted); }
 
@@ -176,3 +176,41 @@ body.od #damage { opacity: 1 !important; background: radial-gradient(ellipse at 
 .card-up.r3 { border-color: #ffb21f !important; box-shadow: 0 0 34px rgba(255,178,31,.6); animation: legend 1s infinite alternate; }
 .card-up.r3 .rar { background: linear-gradient(90deg, #ffb21f, #ffe27a); color: #2a1a00; }
 @keyframes legend { to { box-shadow: 0 0 50px rgba(255,178,31,.9); } }
+
+/* ---------- heat ---------- */
+#heat-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; }
+#heat-fill { height: 100%; width: 0; background: linear-gradient(90deg, #ffb21f, #ff5a1f); }
+#heat-card.warm .label { color: #ffb21f; }
+#heat-card.hot .label { color: #ff3b30; animation: odpulse .15s infinite alternate; }
+#heat-card.hot #heat-fill { background: #ff3b30; box-shadow: 0 0 10px #ff3b30; }
+#crosshair.hot .ring { border-color: #ff3b30 !important; opacity: .5; }
+
+/* ---------- pause + settings ---------- */
+#pause-btn { pointer-events: auto; align-self: center; width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,.15);
+  background: rgba(14,19,26,.72); color: #fff; font: 900 15px system-ui, sans-serif; letter-spacing: -1px; cursor: pointer; backdrop-filter: blur(8px); }
+#pause-btn:hover { background: rgba(53,208,255,.25); }
+#pause { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5,8,12,.6); backdrop-filter: blur(4px); z-index: 20; }
+#pause[hidden] { display: none; }
+#pause .modal { width: 380px; }
+.settings { display: grid; gap: 8px; text-align: left; margin: 14px 0; }
+.settings label { font-size: 12px; letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
+.settings label.check { display: flex; gap: 8px; align-items: center; color: #fff; text-transform: none; letter-spacing: 0; font-size: 14px; }
+.settings input[type=range] { width: 100%; accent-color: #35d0ff; }
+.seg { display: flex; gap: 6px; }
+.seg button { flex: 1; padding: 8px 0; border-radius: 8px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.05); color: #fff; cursor: pointer; font-weight: 700; margin: 0; }
+.seg button.on { background: #35d0ff; color: #06202b; border-color: #35d0ff; }
+.note { font-size: 12px; color: #ffb21f; }
+.tips-box { display: grid; gap: 4px; text-align: left; font-size: 13px; color: #cfd8e0; background: rgba(255,255,255,.05); border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; }
+.tips-box b { color: #fff; }
+#pause #p-restart { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.3); box-shadow: none; padding: 14px 28px; margin-left: 8px; }
+#pause #resume { padding: 14px 40px; }
+
+/* ---------- wave tips, hit labels ---------- */
+#banner em { display: block; font: 600 15px/1.4 system-ui, sans-serif; font-style: normal; letter-spacing: 0; margin-top: 8px; color: #fff;
+  background: rgba(10,14,20,.75); padding: 6px 12px; border-radius: 8px; }
+#banner em b { color: #ffd23a; }
+#banner.show.tips { animation-duration: 6.5s; }
+.pop.rear { color: #ff9a2e; font-size: 22px; letter-spacing: .05em; }
+.pop.armor { color: #9aa4ae; font-size: 15px; }
+#enemy-icons i.k-mortar { background: #ffe14a; }
+#enemy-icons i.k-medic { background: #4be38a; }

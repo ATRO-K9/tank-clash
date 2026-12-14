@@ -193,6 +193,7 @@ test('enemy shells do small damage, player shells kill an enemy in 3 hits', () =
   assert.equal(Math.ceil(MAX_HP / SHELL_DAMAGE), 3);
   const s = bare();
   const e = s.enemies[0];
+  s.player.angle = Math.PI / 2; // shell hits the side: plain damage
   e.turret = Math.PI; e.x = 8; e.lastFire = -9;
   tryFire(s, e, 1);
   for (let i = 0; i < 40; i++) updateShells(s, 0.02);
@@ -385,6 +386,7 @@ test('Composite Plating reduces damage taken', () => {
   UPGRADES.find(u => u.id === 'armor').apply(s.player);
   const e = s.enemies[0];
   e.x = 8; e.turret = Math.PI;
+  s.player.angle = Math.PI / 2;
   tryFire(s, e, 1);
   for (let i = 0; i < 40; i++) updateShells(s, 0.02);
   assert.ok(Math.abs(s.player.hp - (MAX_HP - ENEMY_DAMAGE * 0.88)) < 1e-9);
@@ -447,4 +449,67 @@ test('wrecks do not block driving', () => {
   s.enemies[0].x = 5; s.enemies[0].alive = false; s.enemies[0].hp = 0;
   for (let i = 0; i < 40; i++) driveTank(s, s.player, 1, 0, 0.05);
   assert.ok(s.player.x > 8, `x=${s.player.x}`);
+});
+
+test('rear hits do more damage than front hits; heavy front armor is very strong', async () => {
+  const { hitSide, FACING } = await import('../src/logic.js');
+  const hit = (kind, fromX) => {
+    const s = bare();
+    s.enemies = [makeEnemy('h', kind, 10, 0, 0)]; // faces +x
+    const e = s.enemies[0];
+    s.player.crit = 0; s.player.x = fromX; s.player.turret = fromX < 10 ? 0 : Math.PI;
+    tryFire(s, s.player, 1);
+    for (let i = 0; i < 60; i++) updateShells(s, 0.02);
+    return e.maxHp - e.hp;
+  };
+  const e = makeEnemy('x', 'trooper', 0, 0, 0);
+  assert.equal(hitSide(e, 5, 0), 'front');
+  assert.equal(hitSide(e, -5, 0), 'rear');
+  assert.equal(hitSide(e, 0, 5), 'side');
+  assert.ok(Math.abs(hit('trooper', 0) - SHELL_DAMAGE * FACING.rear) < 1e-6);   // player behind it
+  assert.ok(Math.abs(hit('trooper', 20) - SHELL_DAMAGE * FACING.front) < 1e-6); // player in front
+  assert.ok(Math.abs(hit('heavy', 20) - SHELL_DAMAGE * 0.3) < 1e-6);
+});
+
+test('holding fire overheats the gun, then it cools down', () => {
+  const s = bare();
+  const p = s.player;
+  let shots = 0;
+  for (let t = 0; t < 5; t += 0.05) { s.time = t; updatePlayer(s, 0.05); if (tryFire(s, p, t)) shots++; }
+  assert.ok(p.overheated, 'should overheat');
+  assert.ok(shots < 9, `shots=${shots}`);
+  for (let t = 5; t < 9; t += 0.05) { s.time = t; updatePlayer(s, 0.05); }
+  assert.equal(p.overheated, false);
+  assert.ok(tryFire(s, p, 9));
+});
+
+test('mortar strike lands where the player was; moving away dodges it', async () => {
+  const { updateStrikes, STRIKE_DELAY } = await import('../src/logic.js');
+  const s = bare();
+  s.strikes.push({ id: 1, x: 0, z: 0, at: s.time + STRIKE_DELAY, r: 3.2, damage: 24 });
+  assert.equal(updateStrikes(s).length, 0);
+  s.player.x = 10; s.player.z = 10;
+  s.time += STRIKE_DELAY;
+  updateStrikes(s);
+  assert.equal(s.player.hp, MAX_HP);
+  s.strikes.push({ id: 2, x: 10, z: 10, at: s.time, r: 3.2, damage: 24 });
+  updateStrikes(s);
+  assert.equal(s.player.hp, MAX_HP - 24);
+});
+
+test('medic repairs a damaged enemy nearby', () => {
+  const s = createGame(5);
+  s.obstacles = [];
+  const m = makeEnemy('m', 'medic', 0, 0), t = makeEnemy('t', 'trooper', 4, 0);
+  m.ai.awake = t.ai.awake = true;
+  t.hp = 20;
+  s.enemies = [m, t];
+  s.player.x = 0; s.player.z = 28;
+  updateEnemies(s, 1, 1);
+  assert.ok(t.hp > 20);
+});
+
+test('harder difficulty gives enemies more armor', () => {
+  const a = createGame(3, 'normal'), b = createGame(3, 'brutal');
+  assert.ok(b.enemies[0].maxHp > a.enemies[0].maxHp);
 });

@@ -27,6 +27,10 @@
         <span class="label">RELOAD</span>
         <div id="reload-bar"><div id="reload-fill"></div></div>
       </div>
+      <div class="row small" id="heat-card">
+        <span class="label">HEAT</span>
+        <div id="heat-bar"><div id="heat-fill"></div></div>
+      </div>
       <div class="row small" id="od-card">
         <span class="label">OVERDRIVE <kbd>SPACE</kbd></span>
         <div id="od-bar"><div id="od-fill"></div></div>
@@ -38,6 +42,7 @@
       <div><span class="label">SCORE</span><span class="value mono" id="score">0</span></div>
     </div>
 
+    <button id="pause-btn" title="Pause (Esc)">II</button>
     <div class="card" id="enemy-card">
       <div class="row">
         <span class="label">HOSTILES</span>
@@ -60,6 +65,7 @@
     <span><kbd>Mouse</kbd> Aim</span>
     <span><kbd>Click</kbd> Fire</span>
     <span><kbd>Space</kbd> Overdrive</span>
+    <span><kbd>Esc</kbd> Pause</span>
     <span><kbd>R</kbd> Restart</span>
   </div>
 
@@ -74,6 +80,32 @@
       <h2>Choose an upgrade</h2>
       <div id="cards"></div>
       <div class="hint">Click a card or press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></div>
+    </div>
+  </div>
+
+  <div id="pause" hidden>
+    <div class="modal">
+      <div class="tag">GAME PAUSED</div>
+      <h1>PAUSED</h1>
+      <div class="settings">
+        <label>Difficulty</label>
+        <div id="set-diff" class="seg">
+          <button data-v="normal">Normal</button><button data-v="hard">Hard</button><button data-v="brutal">Brutal</button>
+        </div>
+        <div id="diff-note" class="note" hidden>New difficulty starts when you restart.</div>
+        <label>Sound volume</label><input id="set-vol" type="range" min="0" max="100">
+        <label class="check"><input id="set-shake" type="checkbox"> Screen shake</label>
+        <label class="check"><input id="set-nums" type="checkbox"> Damage numbers</label>
+      </div>
+      <div class="tips-box">
+        <b>How to win</b>
+        <span>Hit enemies in the <b>side</b> or <b>rear</b>: rear hits do 1.6x damage, front hits only 0.6x.</span>
+        <span>Fire in bursts: holding fire <b>overheats</b> your gun.</span>
+        <span>Kill <b>Medics</b> first. Get out of <b>red circles</b>.</span>
+      </div>
+      <button id="resume">Resume</button>
+      <button id="p-restart" class="ghost">Restart</button>
+      <div class="hint">Press <kbd>Esc</kbd> to resume</div>
     </div>
   </div>
 
@@ -92,6 +124,7 @@
         <div><span class="label">SCORE</span><b id="st-score">0</b></div>
         <div><span class="label">KILLS</span><b id="st-kills">0</b></div>
         <div><span class="label">BEST COMBO</span><b id="st-combo">x0</b></div>
+        <div><span class="label">DIFFICULTY</span><b id="st-diff">Hard</b></div>
         <div><span class="label">ACCURACY</span><b id="st-acc">0%</b></div>
       </div>
       <button id="restart">Restart</button>

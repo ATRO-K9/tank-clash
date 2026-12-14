@@ -5,14 +5,21 @@ import {
   createGame, driveTank, tryFire, updateShells, updateEnemies, updateStatus, updatePlayer,
   updateWave, chooseUpgrade, UPGRADES, ENEMY_TYPES,
   angleTo, MAP_HALF, MUZZLE, updatePickups, activateOverdrive, PICKUPS,
+  updateStrikes, STRIKE_DELAY, DIFFICULTY,
 } from './logic.js';
+
+// ---------- settings (saved in the browser) ----------
+const SETTINGS_KEY = 'tankclash.settings';
+const settings = Object.assign({ difficulty: 'hard', volume: 0.6, shake: true, numbers: true },
+  JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
+const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
 // ---------- sound (made in code, no files) ----------
 let actx = null, master = null;
 function audio() {
   if (!actx) {
     actx = new AudioContext();
-    master = actx.createGain(); master.gain.value = 0.5; master.connect(actx.destination);
+    master = actx.createGain(); master.gain.value = settings.volume; master.connect(actx.destination);
   }
   if (actx.state === 'suspended') actx.resume();
   return actx;
@@ -53,6 +60,8 @@ const sfx = {
   combo: n => { for (let i = 0; i < Math.min(n, 5); i++) tone(440 * Math.pow(1.26, i), 440 * Math.pow(1.26, i) * 1.02, 0.12, 0.12, 'square', i * 0.06); },
   pickup: () => { tone(600, 1500, 0.15, 0.15); tone(900, 2200, 0.15, 0.12, 'square', 0.08); },
   overdrive: () => { tone(80, 900, 0.7, 0.25, 'sawtooth'); boom(0.6, 4000, 0.8, 0.1); },
+  overheat: () => { boom(0.3, 5000, 0.6); tone(900, 200, 0.5, 0.12, 'sawtooth'); },
+  mortar: () => tone(1400, 500, 1.2, 0.06, 'sine'),
   ready: () => { tone(800, 800, 0.08, 0.12); tone(1200, 1200, 0.1, 0.12, 'square', 0.1); },
   upgrade: r => { [523, 659, 784, 1046].slice(0, 2 + r).forEach((f, i) => tone(f, f, 0.18, 0.13, 'triangle', i * 0.07)); },
   wave: () => { tone(220, 220, 0.25, 0.15, 'sawtooth'); tone(220, 220, 0.25, 0.15, 'sawtooth', 0.35); tone(330, 330, 0.4, 0.15, 'sawtooth', 0.7); },
@@ -227,6 +236,8 @@ export const KIND_LOOK = {
   scout:   { paint: 0x9a9a72, marker: 0xff9a2e },
   trooper: { paint: 0x6b737c, marker: FOE },
   heavy:   { paint: 0x3f444b, marker: FOE },
+  mortar:  { paint: 0x5d6a3c, marker: 0xffe14a },
+  medic:   { paint: 0xd5d9d6, marker: 0x4be38a },
   sniper:  { paint: 0x6e6658, marker: 0xb455ff },
   boss:    { paint: 0x26282d, marker: 0xff1f5a },
 };
@@ -264,7 +275,18 @@ function buildPerimeter() {
 
 // ---------- per-game objects ----------
 let state, world, tankViews, shellViews, effects, stats, pickupViews;
-let hitStop = 0, slowMo = 0, wasReady = false;
+let hitStop = 0, slowMo = 0, wasReady = false, wasHot = false;
+let paused = false, seenKinds = new Set(), strikeViews;
+// first time each enemy type shows up, the wave banner explains how to beat it
+const TIPS = {
+  trooper: 'Hit tanks in the SIDE or REAR for big damage. The front is armored.',
+  scout: 'Scouts are fast but weak. Keep moving.',
+  sniper: 'Snipers shoot from far away. Use cover and close in.',
+  heavy: 'Heavy front armor is very strong. Get BEHIND it.',
+  boss: 'The boss fires 3 shells. Circle round to its rear.',
+  mortar: 'Mortars fire over walls. Red circle = move out NOW. Lure strikes onto enemies!',
+  medic: 'Medics repair other tanks (green beams). Kill them FIRST.',
+};
 
 function makeTankView(tank) {
   const root = new THREE.Group();
@@ -313,7 +335,10 @@ function newGame() {
   }
   world = new THREE.Group();
   scene.add(world);
-  state = createGame(Date.now());
+  state = createGame(Date.now(), settings.difficulty);
+  seenKinds = new Set();
+  paused = false; pauseEl.hidden = true;
+  strikeViews = new Map();
   tankViews = new Map();
   syncTankViews();
   state.obstacles.forEach(makeObstacleView);
@@ -357,7 +382,11 @@ function onWaveStart() {
   for (const e of state.enemies) counts[e.kind] = (counts[e.kind] || 0) + 1;
   const list = Object.entries(counts).map(([k, n]) => `${n} ${ENEMY_TYPES[k].name}${n > 1 ? 's' : ''}`).join(' · ');
   const boss = state.enemies.some(e => e.kind === 'boss');
-  bannerEl.innerHTML = `<small>${boss ? 'BOSS WAVE' : state.wave > 10 ? 'ENDLESS' : 'INCOMING'}</small>WAVE ${state.wave}<span>${list}</span>`;
+  const fresh = Object.keys(counts).filter(k => !seenKinds.has(k));
+  fresh.forEach(k => seenKinds.add(k));
+  const tips = fresh.map(k => `<em><b>${ENEMY_TYPES[k].name.toUpperCase()}:</b> ${TIPS[k]}</em>`).join('');
+  bannerEl.innerHTML = `<small>${boss ? 'BOSS WAVE' : state.wave > 10 ? 'ENDLESS' : 'INCOMING'}</small>WAVE ${state.wave}<span>${list}</span>${tips}`;
+  bannerEl.classList.toggle('tips', fresh.length > 0);
   sfx.wave();
   bannerEl.classList.toggle('boss', boss);
   bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
@@ -440,7 +469,8 @@ function shockwave(x, z, size, color = 0xffc070) {
   addEffect(m, 0.45, { grow: size, fade: 1 });
 }
 const v3 = new THREE.Vector3();
-function popText(x, y, z, text, cls) {
+function popText(x, y, z, text, cls, force) {
+  if (!settings.numbers && !force) return;
   v3.set(x, y, z).project(camera);
   const d = document.createElement('div');
   d.className = 'pop ' + (cls || '');
@@ -494,6 +524,8 @@ const keys = new Set();
 addEventListener('keydown', e => {
   keys.add(e.code);
   audio();
+  if ((e.code === 'Escape' || e.code === 'KeyP') && state) { togglePause(); return; }
+  if (paused) return;
   if (e.code === 'KeyR' && state) newGame();
   if ((e.code === 'Space' || e.code === 'KeyE') && state && activateOverdrive(state)) {
     sfx.overdrive(); shake = Math.max(shake, 1); slowMo = 0.35;
@@ -506,7 +538,7 @@ addEventListener('keydown', e => {
   if (n >= 0 && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
 });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); mouseDown = false; });
+addEventListener('blur', () => { keys.clear(); mouseDown = false; if (state && !paused) togglePause(true); });
 let mouseDown = false;
 const mouse = new THREE.Vector2();
 const crosshair = document.getElementById('crosshair');
@@ -533,6 +565,33 @@ const upgradeEl = $('upgrade'), bannerEl = $('banner');
 const hpSegs = [...$('hp-segs').children];
 const damageEl = $('damage');
 const minimap = $('minimap'), mm = minimap.getContext('2d');
+const pauseEl = $('pause');
+function canPause() { return state.status === 'playing' && state.phase === 'fight'; }
+function togglePause(on = !paused) {
+  if (on && !canPause()) return;
+  paused = on;
+  pauseEl.hidden = !on;
+  mouseDown = false; keys.clear();
+  document.body.classList.toggle('playing', !on && canPause());
+  syncSettingsUi();
+}
+function syncSettingsUi() {
+  $('set-diff').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.difficulty));
+  $('set-vol').value = settings.volume * 100;
+  $('set-shake').checked = settings.shake;
+  $('set-nums').checked = settings.numbers;
+  $('diff-note').hidden = settings.difficulty === state.difficulty;
+}
+$('set-diff').addEventListener('click', e => {
+  const v = e.target.dataset?.v; if (!v) return;
+  settings.difficulty = v; saveSettings(); syncSettingsUi();
+});
+$('set-vol').addEventListener('input', e => { settings.volume = e.target.value / 100; saveSettings(); if (master) master.gain.value = settings.volume; });
+$('set-shake').addEventListener('change', e => { settings.shake = e.target.checked; saveSettings(); });
+$('set-nums').addEventListener('change', e => { settings.numbers = e.target.checked; saveSettings(); });
+$('resume').addEventListener('click', () => togglePause(false));
+$('p-restart').addEventListener('click', newGame);
+$('pause-btn').addEventListener('click', () => togglePause(true));
 const comboEl = $('combo'), odFill = $('od-fill'), odCard = $('od-card'), buffsEl = $('buffs');
 $('restart').addEventListener('click', newGame);
 setTimeout(() => $('help').classList.add('hide'), 10000);
@@ -551,6 +610,12 @@ function updateHud() {
   $('reload-fill').classList.toggle('ready', r >= 1);
   crosshair.style.setProperty('--p', r);
   $('wave').textContent = state.wave;
+  $('heat-fill').style.width = p.heat + '%';
+  $('heat-card').classList.toggle('hot', p.overheated);
+  $('heat-card').classList.toggle('warm', !p.overheated && p.heat > 65);
+  crosshair.classList.toggle('hot', p.overheated);
+  if (p.overheated && !wasHot) { sfx.overheat(); popText(p.x, 3, p.z, 'OVERHEAT', 'hurt', true); }
+  wasHot = p.overheated;
   odFill.style.width = (p.overdriveUntil > state.time ? (p.overdriveUntil - state.time) / 6 * 100 : p.charge) + '%';
   const ready = p.charge >= 100;
   odCard.classList.toggle('ready', ready);
@@ -612,6 +677,7 @@ function showResult(status) {
   overlay.querySelector('.modal').classList.toggle('lost', !isBest);
   $('result-tag').textContent = isBest ? 'NEW HIGH SCORE!' : `BEST: ${best.toLocaleString()}`;
   $('result').textContent = `WAVE ${state.wave}`;
+  $('st-diff').textContent = DIFFICULTY[state.difficulty].name;
   $('st-combo').textContent = 'x' + state.bestCombo;
   $('st-time').textContent = fmtTime(state.time);
   $('st-acc').textContent = stats.shots ? Math.round((stats.hits / stats.shots) * 100) + '%' : '0%';
@@ -624,6 +690,9 @@ function showResult(status) {
 
 // ---------- main loop ----------
 const timer = new THREE.Timer();
+const healBeams = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x4be38a, transparent: true }));
+healBeams.frustumCulled = false;
+scene.add(healBeams);
 const camTarget = new THREE.Vector3(), camLook = new THREE.Vector3();
 
 function frame(now) {
@@ -634,7 +703,7 @@ function frame(now) {
   const dt = hitStop > 0 ? realDt * 0.05 : slowMo > 0 ? realDt * 0.4 : realDt;
   const s = state;
 
-  if (s.status === 'playing' && s.phase === 'fight') {
+  if (s.status === 'playing' && s.phase === 'fight' && !paused) {
     s.time += dt;
     const p = s.player;
     // screen-style driving: W = up the screen, A = left, etc. The camera looks toward -z.
@@ -649,9 +718,9 @@ function frame(now) {
     if (mouseDown && tryFire(s, p, s.time)) { stats.shots++; muzzleFlash(p); shake = Math.max(shake, 0.25); sfx.fire(); }
     const before = new Map(s.enemies.map(e => [e.id, e.lastFire]));
     updateEnemies(s, dt, s.time);
-    for (const e of s.enemies) if (e.lastFire !== before.get(e.id)) { muzzleFlash(e); sfx.enemyFire(); }
+    for (const e of s.enemies) if (e.lastFire !== before.get(e.id)) { muzzleFlash(e); e.indirect ? sfx.mortar() : sfx.enemyFire(); }
 
-    for (const ev of updateShells(s, dt)) {
+    for (const ev of [...updateShells(s, dt), ...updateStrikes(s)]) {
       if (ev.type === 'hit') {
         explosion(ev.x, ev.z, false);
         const v = tankViews.get(ev.target.id); if (v) v.flash = 1;
@@ -665,6 +734,11 @@ function frame(now) {
           damageFlash = 1; shake = Math.max(shake, 0.6); sfx.hurt();
           popText(ev.x, 2.5, ev.z, '-' + Math.round(ev.amount), 'hurt');
         }
+        if (!ev.splash && ev.side === 'rear') popText(ev.x, 3.3, ev.z, 'REAR HIT!', 'rear');
+        else if (!ev.splash && ev.side === 'front' && ev.target.team === 'enemy' && ev.target.facing.front < 0.5) popText(ev.x, 3.3, ev.z, 'ARMOR', 'armor');
+      } else if (ev.type === 'strike') {
+        explosion(ev.x, ev.z, true); shockwave(ev.x, ev.z, ev.radius * 1.6, 0xff5a3d); debris(ev.x, ev.z, 10);
+        sfx.kill(false); shake = Math.max(shake, 0.7);
       } else if (ev.type === 'wall') dust(ev.x, ev.z);
       else if (ev.type === 'blast') { fireball(ev.x, 1, ev.z, ev.radius, 0xff7a22); shockwave(ev.x, ev.z, ev.radius); }
       else if (ev.type === 'kill') {
@@ -755,6 +829,34 @@ function frame(now) {
   }
   for (const [id, m] of shellViews) if (!live.has(id)) { world.remove(m); shellViews.delete(id); }
 
+  // mortar warnings: red circle that fills up until the shell lands
+  const liveStrike = new Set();
+  for (const k of s.strikes) {
+    liveStrike.add(k.id);
+    let v = strikeViews.get(k.id);
+    if (!v) {
+      v = new THREE.Group();
+      const ring = new THREE.Mesh(new THREE.RingGeometry(k.r - 0.18, k.r, 48), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.9, depthWrite: false }));
+      const fill = new THREE.Mesh(new THREE.CircleGeometry(k.r, 48), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.25, depthWrite: false }));
+      ring.rotation.x = fill.rotation.x = -Math.PI / 2;
+      v.add(ring, fill); v.userData.fill = fill;
+      v.position.set(k.x, 0.06, k.z);
+      world.add(v); strikeViews.set(k.id, v);
+    }
+    const t = 1 - Math.max(0, k.at - s.time) / STRIKE_DELAY;
+    v.userData.fill.scale.setScalar(Math.max(0.01, t));
+    v.children[0].material.opacity = 0.5 + 0.5 * Math.sin(s.time * 25);
+  }
+  for (const [id, v] of strikeViews) if (!liveStrike.has(id)) { world.remove(v); strikeViews.delete(id); }
+  // medic repair beams
+  const pts = [];
+  for (const e of s.enemies) if (e.alive && e.heal) for (const id of e.healing) {
+    const o = s.enemies.find(x => x.id === id);
+    if (o?.alive) pts.push(e.x, 2, e.z, o.x, 2, o.z);
+  }
+  healBeams.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  healBeams.material.opacity = 0.6 + 0.4 * Math.sin(s.time * 10);
+
   updateEffects(dt);
 
   // screen feedback
@@ -769,7 +871,7 @@ function frame(now) {
   camera.position.lerp(camTarget, 1 - Math.pow(0.002, dt));
   camLook.copy(camera.position).sub(CAM_OFFSET);
   shake = Math.max(0, shake - dt * 2.5);
-  if (shake > 0) {
+  if (shake > 0 && settings.shake) {
     camera.position.x += (Math.random() - .5) * shake;
     camera.position.y += (Math.random() - .5) * shake;
   }
