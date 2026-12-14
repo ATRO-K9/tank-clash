@@ -332,3 +332,35 @@ body.touch #pause-btn { order: 5; }
 .share-ico::before { content: ''; position: absolute; left: 4px; top: -7px; width: 2px; height: 12px; background: #35d0ff; }
 /* room for the iPhone notch and home bar when playing from the Home Screen */
 body.touch #hud { top: max(8px, env(safe-area-inset-top)); }
+
+/* ---------- main menu ---------- */
+#menu { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, rgba(20,30,40,.55), rgba(5,8,12,.85)); }
+#menu[hidden] { display: none; }
+.menu-box { display: grid; justify-items: center; gap: 18px; width: min(440px, 92vw); }
+.menu-box .brand { font-size: 52px; font-weight: 300; letter-spacing: 8px; }
+.menu-box .brand b { font-weight: 800; color: var(--ally); }
+.menu-btns { display: grid; gap: 12px; width: 100%; justify-items: center; }
+.menu-btns[hidden] { display: none; }
+.menu-btns .big { width: 100%; display: grid; gap: 3px; padding: 16px 20px; border-radius: 14px; cursor: pointer; text-align: left; color: #04121a;
+  border: 0; background: linear-gradient(135deg, #5fe0ff, #1fa8e0); box-shadow: 0 8px 24px rgba(53,208,255,.3); font-family: var(--font); transition: transform .1s; }
+.menu-btns .big.red { background: linear-gradient(135deg, #ff7a5c, #e0341f); color: #fff; box-shadow: 0 8px 24px rgba(255,77,61,.3); }
+.menu-btns .big:active { transform: scale(.98); }
+.menu-btns .big b { font-size: 20px; letter-spacing: 3px; }
+.menu-btns .big span { font-size: 13px; opacity: .8; }
+.join { display: flex; gap: 8px; width: 100%; }
+.join input { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.06);
+  color: #fff; font: 800 20px var(--font); letter-spacing: 8px; text-transform: uppercase; text-align: center; user-select: text; -webkit-user-select: text; }
+.join button { padding: 0 24px; border-radius: 12px; border: 0; background: #fff; color: #04121a; font: 800 15px var(--font); letter-spacing: 2px; cursor: pointer; }
+.ghost-btn { padding: 10px 26px; border-radius: 12px; border: 1px solid rgba(255,255,255,.3); background: transparent; color: #fff; font: 700 14px var(--font); letter-spacing: 2px; cursor: pointer; text-transform: uppercase; margin-left: 6px; }
+#m-wait-text { color: var(--muted); font-size: 14px; text-align: center; }
+.code { font: 800 44px var(--font); letter-spacing: 12px; color: var(--ally); }
+.code:empty { display: none; }
+#m-status { min-height: 18px; font-size: 14px; color: var(--muted); }
+#m-status.bad { color: var(--enemy); }
+body.online .stats, body.online .solo-only { display: none; }
+body.touch .menu-box { gap: 10px; }
+body.touch .menu-box .brand { font-size: 32px; }
+body.touch .menu-btns .big { padding: 11px 16px; }
+body.touch .menu-btns .big b { font-size: 16px; }
+body.touch .code { font-size: 32px; }
+body.in-menu #hud, body.in-menu #minimap-card, body.in-menu #feed, body.in-menu #buffs, body.in-menu #combo, body.in-menu #banner, body.in-menu #btn-od, body.in-menu .stick { display: none !important; }

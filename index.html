@@ -118,7 +118,31 @@
       </div>
       <button id="resume">Resume</button>
       <button id="p-restart" class="ghost">Restart</button>
+      <button id="p-menu" class="ghost-btn">Main Menu</button>
       <div class="hint">Press <kbd>Esc</kbd> to resume</div>
+    </div>
+  </div>
+
+  <div id="menu" hidden>
+    <div class="menu-box">
+      <div class="brand">TANK<b>CLASH</b></div>
+      <div data-panel="main" class="menu-btns">
+        <button id="m-solo" class="big"><b>SOLO</b><span>Survive endless waves</span></button>
+        <button id="m-online" class="big red"><b>1 VS 1</b><span>Battle a friend online</span></button>
+      </div>
+      <div data-panel="online" class="menu-btns" hidden>
+        <button id="m-quick" class="big red"><b>QUICK MATCH</b><span>Play the next person who joins</span></button>
+        <button id="m-create" class="big"><b>CREATE ROOM</b><span>Get a code for your friend</span></button>
+        <div class="join"><input id="m-code-in" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters"><button id="m-join">JOIN</button></div>
+        <button id="m-back" class="ghost-btn">Back</button>
+      </div>
+      <div data-panel="wait" class="menu-btns" hidden>
+        <div class="spinner"></div>
+        <div id="m-wait-text">Looking for an opponent…</div>
+        <div id="m-code" class="code"></div>
+        <button id="m-cancel" class="ghost-btn">Cancel</button>
+      </div>
+      <div id="m-status"></div>
     </div>
   </div>
 
@@ -141,7 +165,8 @@
         <div><span class="label">ACCURACY</span><b id="st-acc">0%</b></div>
       </div>
       <button id="restart">Restart</button>
-      <div class="hint">or press <kbd>R</kbd></div>
+      <button id="to-menu" class="ghost-btn">Menu</button>
+      <div class="hint solo-only">or press <kbd>R</kbd></div>
     </div>
   </div>
 

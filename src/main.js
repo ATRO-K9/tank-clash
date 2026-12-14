@@ -7,6 +7,7 @@ import {
   angleTo, MAP_HALF, MUZZLE, updatePickups, activateOverdrive, PICKUPS,
   updateStrikes, STRIKE_DELAY, DIFFICULTY,
 } from './logic.js';
+import { createDuel, DUEL_WINS } from './duel.js';
 
 // ---------- settings (saved in the browser) ----------
 const SETTINGS_KEY = 'tankclash.settings';
@@ -358,14 +359,14 @@ function makeObstacleView(o) {
   world.add(obj);
 }
 
-function newGame() {
+function setupWorld(st) {
   if (world) {
     scene.remove(world);
     world.traverse(o => { if (o.isMesh && o.material !== shellMat.player && o.material !== shellMat.enemy) o.material.dispose?.(); });
   }
   world = new THREE.Group();
   scene.add(world);
-  state = createGame(Date.now(), settings.difficulty);
+  state = st;
   seenKinds = new Set();
   paused = false; pauseEl.hidden = true;
   strikeViews = new Map();
@@ -382,10 +383,236 @@ function newGame() {
   document.body.classList.add('playing');
   feed.replaceChildren();
   upgradeEl.hidden = true;
-  onWaveStart();
   lastStatus = 'playing';
   camera.position.copy(new THREE.Vector3(state.player.x, 0, state.player.z).add(CAM_OFFSET));
+}
+
+function newGame() {
+  if (net) netQuit();
+  menuEl.hidden = true; inMenu = false;
+  document.body.classList.remove('in-menu');
+  setModeLabels(false);
+  setupWorld(createGame(Date.now(), settings.difficulty));
+  onWaveStart();
   updateHud();
+}
+
+// ---------- main menu + online 1v1 ----------
+let inMenu = true, net = null, sock = null;
+const menuEl = document.getElementById('menu');
+function setModeLabels(online) {
+  const labels = document.querySelectorAll('#timer-card .label');
+  labels[0].textContent = online ? 'ROUND' : 'WAVE';
+  labels[1].textContent = online ? 'YOU - THEM' : 'SCORE';
+  document.querySelector('#enemy-card .label').textContent = online ? 'OPPONENT' : 'HOSTILES';
+  document.body.classList.toggle('online', online);
+}
+function showMenu(msg) {
+  if (net) netQuit();
+  inMenu = true; paused = false;
+  pauseEl.hidden = true; overlay.hidden = true; upgradeEl.hidden = true;
+  document.body.classList.remove('playing');
+  menuEl.hidden = false;
+  document.body.classList.add('in-menu');
+  menuPanel('main');
+  if (msg) menuStatus(msg, true);
+}
+function menuPanel(name) {
+  menuEl.querySelectorAll('[data-panel]').forEach(el => { el.hidden = el.dataset.panel !== name; });
+  menuStatus('');
+}
+function menuStatus(text, bad) {
+  const el = document.getElementById('m-status');
+  el.textContent = text; el.classList.toggle('bad', !!bad);
+}
+function wsSend(msg) { if (sock?.readyState === 1) sock.send(JSON.stringify(msg)); }
+function connect() {
+  return new Promise((resolve, reject) => {
+    if (sock?.readyState === 1) return resolve();
+    sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    sock.onopen = () => resolve();
+    sock.onerror = () => reject(new Error('Could not reach the game server.'));
+    sock.onclose = () => { sock = null; if (net) showMenu('Connection lost.'); };
+    sock.onmessage = e => onNetMessage(JSON.parse(e.data));
+  });
+}
+async function online(msg) {
+  audio();
+  try { await connect(); } catch (e) { menuStatus(e.message, true); return; }
+  wsSend(msg);
+}
+function onNetMessage(m) {
+  if (m.t === 'waiting') {
+    menuPanel('wait');
+    document.getElementById('m-code').textContent = m.code || '';
+    document.getElementById('m-wait-text').textContent = m.quick ? 'Looking for an opponent…' : 'Room code: tell your friend to JOIN with';
+  } else if (m.t === 'error') menuStatus(m.msg, true);
+  else if (m.t === 'start') startNet(m.you);
+  else if (m.t === 'snap' && net) {
+    net.prev = net.snap; net.prevAt = net.snapAt;
+    net.snap = m.s; net.snapAt = performance.now();
+    applyPhase(m.s);
+    for (const ev of m.ev) netEvent(ev);
+  } else if (m.t === 'rematch' && net) {
+    $('result-tag').textContent = 'OPPONENT WANTS A REMATCH!';
+  } else if (m.t === 'left' && net) {
+    net.left = true;
+    overlay.hidden = false;
+    overlay.querySelector('.modal').classList.add('lost');
+    $('result-tag').textContent = 'MATCH ENDED';
+    $('result').textContent = 'OPPONENT LEFT';
+    $('restart').hidden = true;
+    document.body.classList.remove('playing');
+  }
+}
+function startNet(you) {
+  const st = createDuel(0);
+  const me = st.tanks[you], them = st.tanks[1 - you];
+  me.team = 'player';
+  them.team = 'enemy'; them.kind = 'trooper'; them.ai = { awake: true };
+  st.player = me; st.enemies = [them];
+  st.serverTeam = you === 0 ? 'player' : 'enemy'; // my shells' team on the server
+  net = { you, snap: null, prev: null, snapAt: 0, prevAt: 0, phase: null, od: false, sendAt: 0, left: false };
+  menuEl.hidden = true; inMenu = false;
+  document.body.classList.remove('in-menu');
+  setModeLabels(true);
+  setupWorld(st);
+  enemyIcons.replaceChildren(Object.assign(document.createElement('i'), { className: 'k-trooper' }));
+  $('restart').hidden = false;
+  $('restart').textContent = 'Rematch';
+  document.body.classList.add('playing');
+}
+function netQuit() {
+  wsSend({ t: 'leave' });
+  net = null;
+  $('restart').textContent = 'Restart'; $('restart').hidden = false;
+  setModeLabels(false);
+}
+function rebuildTanks() {
+  for (const v of tankViews.values()) { world.remove(v.root, v.bar); }
+  tankViews.clear();
+  syncTankViews();
+}
+function applyPhase(sn) {
+  if (sn.phase === net.phase) return;
+  const was = net.phase;
+  net.phase = sn.phase;
+  state.phase = sn.phase;
+  if (sn.phase === 'countdown') {
+    if (was) rebuildTanks();
+    const me = sn.tanks[net.you];
+    camera.position.copy(new THREE.Vector3(me.x, 0, me.z).add(CAM_OFFSET));
+    bannerEl.innerHTML = `<small>ROUND ${sn.round}</small>GET READY<span>You are BLUE · first to ${DUEL_WINS} rounds wins</span>`;
+    bannerEl.classList.remove('boss', 'tips', 'show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
+  }
+}
+const SLOT = i => state.tanks[i];
+function netEvent(ev) {
+  const mine = i => i === net.you;
+  const t = typeof ev.target === 'number' ? SLOT(ev.target) : null;
+  if (ev.type === 'fire') {
+    const tank = SLOT(ev.tank);
+    muzzleFlash(tank);
+    if (mine(ev.tank)) { stats.shots++; shake = Math.max(shake, 0.25); sfx.fire(); } else sfx.enemyFire();
+  } else if (ev.type === 'hit' && t) {
+    explosion(ev.x, ev.z, false);
+    const v = tankViews.get(t.id); if (v) v.flash = 1;
+    if (t !== state.player) {
+      if (!ev.splash) stats.hits++;
+      hitFlash = 0.12; sfx.hit(ev.crit);
+      popText(ev.x, 2.5, ev.z, (ev.crit ? 'CRIT ' : '') + Math.round(ev.amount), ev.crit ? 'crit' : '');
+    } else {
+      damageFlash = 1; shake = Math.max(shake, 0.6); sfx.hurt();
+      popText(ev.x, 2.5, ev.z, '-' + Math.round(ev.amount), 'hurt');
+    }
+    if (!ev.splash && ev.side === 'rear') popText(ev.x, 3.3, ev.z, 'REAR HIT!', 'rear');
+  } else if (ev.type === 'wall') dust(ev.x, ev.z);
+  else if (ev.type === 'blast') { fireball(ev.x, 1, ev.z, ev.radius, 0xff7a22); shockwave(ev.x, ev.z, ev.radius); }
+  else if (ev.type === 'kill' && t) {
+    t.alive = false;
+    explosion(ev.x, ev.z, true); shockwave(ev.x, ev.z, 10); debris(ev.x, ev.z, 30);
+    const v = tankViews.get(t.id); if (v && !v.dead) wreck(v);
+    shake = Math.max(shake, 1.6); hitStop = 0.18; slowMo = 0.8; sfx.kill(true);
+  } else if (ev.type === 'pickup') {
+    if (mine(ev.tank)) sfx.pickup();
+    shockwave(ev.x, ev.z, 3, new THREE.Color(PICKUPS[ev.kind].color).getHex());
+    popText(ev.x, 2.5, ev.z, (mine(ev.tank) ? '' : 'THEY GOT ') + PICKUPS[ev.kind].name, 'pick', true);
+  } else if (ev.type === 'overdrive') {
+    const tank = SLOT(ev.tank);
+    sfx.overdrive(); shockwave(tank.x, tank.z, 9, mine(ev.tank) ? ALLY : FOE);
+    if (!mine(ev.tank)) toast('ENEMY OVERDRIVE', 'WATCH OUT', true);
+  } else if (ev.type === 'start') {
+    bannerEl.innerHTML = '<small>GO</small>FIGHT!';
+    bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
+    sfx.wave();
+  } else if (ev.type === 'round') {
+    const w = ev.winner, me = net.you;
+    bannerEl.innerHTML = `<small>${w < 0 ? 'BOTH DESTROYED' : w === me ? 'NICE SHOT' : 'YOU WERE DESTROYED'}</small>${w < 0 ? 'DRAW' : w === me ? 'ROUND WON' : 'ROUND LOST'}<span>${ev.wins[me]} - ${ev.wins[1 - me]}</span>`;
+    bannerEl.classList.toggle('boss', w >= 0 && w !== me);
+    bannerEl.classList.remove('show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
+  } else if (ev.type === 'over') {
+    const won = ev.winner === net.you;
+    setTimeout(() => {
+      if (!net) return;
+      overlay.hidden = false;
+      overlay.querySelector('.modal').classList.toggle('lost', !won);
+      $('result-tag').textContent = `ONLINE 1V1 · ${net.snap.wins[net.you]} - ${net.snap.wins[1 - net.you]}`;
+      $('result').textContent = won ? 'YOU WIN!' : 'YOU LOSE';
+      $('st-time').textContent = fmtTime(net.snap.time);
+      $('st-acc').textContent = stats.shots ? Math.round((stats.hits / stats.shots) * 100) + '%' : '0%';
+      document.body.classList.remove('playing');
+      if (won) sfx.upgrade(3);
+    }, 1500);
+  }
+}
+const lerp = (a, b, k) => a + (b - a) * k;
+const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+// Each frame in a 1v1: send my controls, show the server's world smoothly between updates.
+function netStep() {
+  const sn = net.snap;
+  if (!sn) return;
+  const now = performance.now();
+  const p = state.player;
+  // controls
+  let ix = 0, iz = 0, fire = false, aim = p.turret;
+  if (!paused && overlay.hidden) {
+    ix = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    iz = (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0);
+    const mv = sticks.move;
+    if (mv.id !== null && Math.hypot(mv.x, mv.y) > 0.2) { ix += mv.x; iz += mv.y; }
+    const am = sticks.aim, amag = Math.hypot(am.x, am.y);
+    if (am.id !== null && amag > 0.2) { aim = assistAim(p, angleTo(0, 0, am.x, am.y)); fire = amag > 0.55; }
+    else if (!TOUCH) {
+      raycaster.setFromCamera(mouse, camera);
+      if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) aim = angleTo(p.x, p.z, aimPoint.x, aimPoint.z);
+    }
+    fire = fire || mouseDown;
+  }
+  if (now - net.sendAt > 30) {
+    net.sendAt = now;
+    wsSend({ t: 'input', ix: Math.max(-1, Math.min(1, ix)), iz: Math.max(-1, Math.min(1, iz)), aim, fire, od: net.od });
+    net.od = false;
+  }
+  // world: between the last two server updates
+  const gap = Math.max(16, net.snapAt - (net.prevAt || net.snapAt - 33));
+  const k = Math.min(1, (now - net.snapAt) / gap);
+  sn.tanks.forEach((d, i) => {
+    const t = state.tanks[i], from = net.prev?.tanks[i] || d;
+    t.x = lerp(from.x, d.x, k); t.z = lerp(from.z, d.z, k);
+    t.angle = lerpAngle(from.angle, d.angle, k);
+    t.turret = t === p ? aim : lerpAngle(from.turret, d.turret, k);
+    for (const f of ['hp', 'maxHp', 'heat', 'overheated', 'charge', 'lastFire', 'reload', 'overdriveUntil', 'rapidUntil', 'powerUntil']) t[f] = d[f];
+    if (d.alive) t.alive = true;
+  });
+  const age = (now - net.snapAt) / 1000;
+  state.time = sn.time + Math.min(age, 0.1);
+  state.shells = sn.shells.map(sh => ({ ...sh, team: sh.team === state.serverTeam ? 'player' : 'enemy', x: sh.x + sh.vx * Math.min(age, 0.1), z: sh.z + sh.vz * Math.min(age, 0.1) }));
+  state.pickups = sn.pickups;
+  updateHud();
+  $('wave').textContent = sn.round;
+  $('score').textContent = `${sn.wins[net.you]} - ${sn.wins[1 - net.you]}`;
+  $('enemy-count').textContent = state.enemies[0].alive ? 1 : 0;
+  enemyIcons.children[0]?.classList.toggle('dead', !state.enemies[0].alive);
 }
 
 // Add views for new tanks; remove views of tanks that are gone (old wrecks after a wave).
@@ -556,11 +783,11 @@ addEventListener('keydown', e => {
   audio();
   if ((e.code === 'Escape' || e.code === 'KeyP') && state) { togglePause(); return; }
   if (paused) return;
-  if (e.code === 'KeyR' && state) newGame();
+  if (e.code === 'KeyR' && state && !net && !inMenu) newGame();
   if (e.code === 'Space' || e.code === 'KeyE') useOverdrive();
   if (e.code === 'Space') e.preventDefault();
   const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
-  if (n >= 0 && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
+  if (n >= 0 && !net && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mouseDown = false; if (state && !paused) togglePause(true); });
@@ -568,7 +795,8 @@ let mouseDown = false;
 const mouse = new THREE.Vector2();
 const crosshair = document.getElementById('crosshair');
 function useOverdrive() {
-  if (!state || paused || !activateOverdrive(state)) return;
+  if (net) { if (!paused && state.player.charge >= 100) net.od = true; return; }
+  if (!state || paused || inMenu || !activateOverdrive(state)) return;
   sfx.overdrive(); shake = Math.max(shake, 1); slowMo = 0.35;
   const p = state.player;
   shockwave(p.x, p.z, 9, ALLY); debris(p.x, p.z, 20, ALLY);
@@ -659,7 +887,7 @@ const hpSegs = [...$('hp-segs').children];
 const damageEl = $('damage');
 const minimap = $('minimap'), mm = minimap.getContext('2d');
 const pauseEl = $('pause');
-function canPause() { return state.status === 'playing' && state.phase === 'fight'; }
+function canPause() { return !inMenu && overlay.hidden && state.status === 'playing' && (net ? true : state.phase === 'fight'); }
 function togglePause(on = !paused) {
   if (on && !canPause()) return;
   paused = on;
@@ -685,7 +913,21 @@ $('set-vol').addEventListener('input', e => { settings.volume = e.target.value /
 $('set-shake').addEventListener('change', e => { settings.shake = e.target.checked; saveSettings(); });
 $('set-nums').addEventListener('change', e => { settings.numbers = e.target.checked; saveSettings(); });
 $('resume').addEventListener('click', () => togglePause(false));
-$('p-restart').addEventListener('click', newGame);
+$('p-restart').addEventListener('click', () => { if (net) togglePause(false); else newGame(); });
+$('p-menu').addEventListener('click', () => showMenu());
+$('to-menu').addEventListener('click', () => showMenu());
+$('m-solo').addEventListener('click', () => { audio(); newGame(); });
+$('m-online').addEventListener('click', () => menuPanel('online'));
+$('m-quick').addEventListener('click', () => online({ t: 'quick' }));
+$('m-create').addEventListener('click', () => online({ t: 'create' }));
+$('m-join').addEventListener('click', () => {
+  const code = $('m-code-in').value.trim().toUpperCase();
+  if (code.length !== 4) { menuStatus('Type the 4-letter room code.', true); return; }
+  online({ t: 'join', code });
+});
+$('m-code-in').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') $('m-join').click(); });
+$('m-back').addEventListener('click', () => menuPanel('main'));
+$('m-cancel').addEventListener('click', () => { wsSend({ t: 'leave' }); menuPanel('online'); });
 $('pause-btn').addEventListener('click', () => togglePause(true));
 // full screen: real full screen where the browser allows it; on iPhone, explain Add to Home Screen
 const IOS = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !document.documentElement.requestFullscreen);
@@ -709,7 +951,11 @@ fsBtn.addEventListener('click', () => {
 $('ios-ok').addEventListener('click', () => { iosTip.hidden = true; });
 const btnOd = $('btn-od');
 const comboEl = $('combo'), odFill = $('od-fill'), odCard = $('od-card'), buffsEl = $('buffs');
-$('restart').addEventListener('click', newGame);
+$('restart').addEventListener('click', () => {
+  if (!net) return newGame();
+  wsSend({ t: 'rematch' });
+  $('result-tag').textContent = 'WAITING FOR OPPONENT…';
+});
 setTimeout(() => $('help').classList.add('hide'), 10000);
 let lastStatus = 'playing', shake = 0, hitFlash = 0, damageFlash = 0;
 
@@ -821,7 +1067,8 @@ function frame(now) {
   const dt = hitStop > 0 ? realDt * 0.05 : slowMo > 0 ? realDt * 0.4 : realDt;
   const s = state;
 
-  if (s.status === 'playing' && s.phase === 'fight' && !paused) {
+  if (net) netStep();
+  else if (s.status === 'playing' && s.phase === 'fight' && !paused && !inMenu) {
     s.time += dt;
     const p = s.player;
     // screen-style driving: W = up the screen, A = left, etc. The camera looks toward -z.
@@ -1021,5 +1268,6 @@ await Promise.all(MODEL_NAMES.map(loadModel));
 buildPerimeter();
 newGame();
 $('loading').remove();
-window.__game = { get state() { return state; }, newGame }; // for testing in the console
+showMenu();
+window.__game = { get state() { return state; }, newGame, netMessage: m => onNetMessage(m) }; // for testing in the console
 requestAnimationFrame(frame);

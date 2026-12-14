@@ -122,7 +122,7 @@ export const dirZ = a => -Math.sin(a);
 export const angleTo = (fx, fz, tx, tz) => Math.atan2(-(tz - fz), tx - fx);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
-function makePlayer(x, z, angle) {
+export function makePlayer(x, z, angle) {
   const b = PLAYER_BASE;
   return {
     id: 'p', team: 'player', kind: 'player', size: 1, r: TANK_RADIUS, moveR: TANK_RADIUS,
@@ -385,11 +385,14 @@ function damageTank(s, t, amount, events, x, z, splash = false, crit = false, si
   if (t.ai) t.ai.awake = true; // a hit always wakes an enemy
   events.push({ type: 'hit', x, z, target: t, splash, crit, side, amount: dealt });
   const p = s.player;
-  if (t.team === 'enemy' && p.overdriveUntil <= s.time) p.charge = Math.min(100, p.charge + dealt * 0.22);
+  if (s.duel) { // 1v1: the other tank charges its Overdrive by dealing damage
+    const o = t === s.player ? s.enemies[0] : s.player;
+    if (o.overdriveUntil <= s.time) o.charge = Math.min(100, o.charge + dealt * 0.22);
+  } else if (t.team === 'enemy' && p.overdriveUntil <= s.time) p.charge = Math.min(100, p.charge + dealt * 0.22);
   if (t.hp === 0) {
     t.alive = false;
     let gained = 0;
-    if (t.team === 'enemy') {
+    if (t.team === 'enemy' && !s.duel) {
       s.combo = s.time - s.lastKill <= COMBO_WINDOW ? s.combo + 1 : 1;
       s.lastKill = s.time;
       s.bestCombo = Math.max(s.bestCombo, s.combo);
