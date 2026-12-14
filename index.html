@@ -15,19 +15,71 @@
   </script>
 </head>
 <body>
+  <!-- top bar -->
   <div id="hud">
-    <div id="hp"><div id="hp-label">ARMOR</div><div id="hp-bar"><div id="hp-fill"></div></div></div>
-    <div id="enemies">Enemies left: <b id="enemy-count">3</b></div>
-  </div>
-  <div id="help">WASD: drive &nbsp;·&nbsp; Mouse: aim &nbsp;·&nbsp; Click: fire &nbsp;·&nbsp; R: restart</div>
-  <div id="loading">Loading…</div>
-  <div id="overlay" hidden>
-    <div id="panel">
-      <h1 id="result">Victory!</h1>
-      <p id="result-sub"></p>
-      <button id="restart">Restart</button>
+    <div class="card" id="player-card">
+      <div class="row">
+        <span class="label">ARMOR</span>
+        <span class="value" id="hp-text">100</span>
+      </div>
+      <div id="hp-segs"><i></i><i></i><i></i><i></i></div>
+      <div class="row small">
+        <span class="label">RELOAD</span>
+        <div id="reload-bar"><div id="reload-fill"></div></div>
+      </div>
+    </div>
+
+    <div class="card" id="timer-card">
+      <span class="label">MISSION TIME</span>
+      <span class="value mono" id="timer">00:00</span>
+    </div>
+
+    <div class="card" id="enemy-card">
+      <div class="row">
+        <span class="label">HOSTILES</span>
+        <span class="value" id="enemy-count">3</span>
+      </div>
+      <div id="enemy-icons"></div>
     </div>
   </div>
+
+  <div id="feed"></div>
+
+  <div class="card" id="minimap-card">
+    <canvas id="minimap" width="200" height="200"></canvas>
+  </div>
+
+  <div id="help">
+    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive</span>
+    <span><kbd>Mouse</kbd> Aim</span>
+    <span><kbd>Click</kbd> Fire</span>
+    <span><kbd>R</kbd> Restart</span>
+  </div>
+
+  <div id="crosshair"><div class="ring"></div><div class="dot"></div></div>
+  <div id="damage"></div>
+
+  <div id="loading">
+    <div class="brand">TANK<b>CLASH</b></div>
+    <div class="spinner"></div>
+  </div>
+
+  <div id="overlay" hidden>
+    <div class="modal">
+      <div class="tag" id="result-tag">MISSION COMPLETE</div>
+      <h1 id="result">VICTORY</h1>
+      <div class="stats">
+        <div><span class="label">TIME</span><b id="st-time">0:00</b></div>
+        <div><span class="label">SHOTS</span><b id="st-shots">0</b></div>
+        <div><span class="label">HITS</span><b id="st-hits">0</b></div>
+        <div><span class="label">ACCURACY</span><b id="st-acc">0%</b></div>
+        <div><span class="label">ARMOR LEFT</span><b id="st-hp">0</b></div>
+      </div>
+      <button id="restart">Restart</button>
+      <div class="hint">or press <kbd>R</kbd></div>
+    </div>
+  </div>
+
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -145,3 +145,12 @@ test('enemy near player eventually fires at the player', () => {
   }
   assert.ok(s.player.hp < MAX_HP, 'player should have been hit');
 });
+
+test('no tank starts inside or touching an obstacle', () => {
+  const s = createGame(7);
+  for (const t of [s.player, ...s.enemies]) {
+    const before = { x: t.x, z: t.z };
+    moveTank(s, t, 0, 0, 0.016); // resolving collisions must not move a clean spawn
+    assert.deepEqual({ x: t.x, z: t.z }, before, `${t.id} spawns overlapping something`);
+  }
+});

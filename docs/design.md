@@ -38,3 +38,9 @@ This is our own game. It does not copy any existing game's name, characters, art
 - Step 3: more levels, tank upgrades and shell types.
 - Step 4: sound and better effects.
 - Step 5: phone touch controls.
+
+## Visual style (added 2026-12-14)
+- Modern military base: concrete slab ground, asphalt roads with painted lines, hazard-stripe border, concrete perimeter barriers, floodlights.
+- Obstacles: concrete jersey barriers, shipping containers (blue, orange, green, red), round fuel tanks.
+- Modern battle tanks with angled armor, a long gun and side skirts. Player: sand camo with a glowing blue stripe. Enemies: grey with a glowing red stripe.
+- Modern UI: dark glass panels, segmented armor bar, reload bar, mission timer, enemy icons, minimap, crosshair with a reload ring, kill feed, red damage glow, and an end screen with stats and Restart.

@@ -1,0 +1,7 @@
+# Shipping container 6 x 2.5 x 2.6, base z=0. Body is tinted per instance in game.
+container = box(6, 2.5, 2.5, z0=0.05)
+  | add(box(0.08, 2.62, 2.3, z0=0.15), at=[(-2.7 + i * 0.36, 0, 0) for i in range(16)])
+  | mat("container", color=(1, 1, 1), metallic=0.4, roughness=0.6)
+_ring = box(6.04, 2.66, 0.14) | cut(box(5.7, 2.3, 1))
+frame = _ring | move(0, 0, 0.07) | add(_ring | move(0, 0, 2.53))
+  | mat("dark", color=(0.2, 0.2, 0.2), metallic=0.5, roughness=0.6)
