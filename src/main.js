@@ -602,6 +602,8 @@ function onNetMessage(m) {
   else if (m.t === 'snap' && net) {
     net.prev = net.snap; net.prevAt = net.snapAt;
     net.snap = m.s; net.snapAt = performance.now();
+    net.buf.push(m.s); if (net.buf.length > 12) net.buf.shift();
+    reconcile(m.s, m.ack?.[net.you]);
     applyPhase(m.s);
     for (const ev of m.ev) netEvent(ev);
   } else if (m.t === 'rematch' && net) {
@@ -623,7 +625,8 @@ function startNet(you, map) {
   them.team = 'enemy'; them.kind = 'trooper'; them.ai = { awake: true };
   st.player = me; st.enemies = [them];
   st.serverTeam = you === 0 ? 'player' : 'enemy'; // my shells' team on the server
-  net = { you, snap: null, prev: null, snapAt: 0, prevAt: 0, phase: null, od: false, sendAt: 0, left: false };
+  net = { you, snap: null, prev: null, snapAt: 0, prevAt: 0, phase: null, od: false, sendAt: 0, left: false,
+    buf: [], hist: [], seq: 0, corr: { x: 0, z: 0 }, myLastFire: -Infinity, localFxAt: 0 };
   menuEl.hidden = true; inMenu = false;
   document.body.classList.remove('in-menu');
   setModeLabels(true);
@@ -663,8 +666,10 @@ function netEvent(ev) {
   const t = typeof ev.target === 'number' ? SLOT(ev.target) : null;
   if (ev.type === 'fire') {
     const tank = SLOT(ev.tank);
+    if (mine(ev.tank) && performance.now() - net.localFxAt < 700) return; // already shown when I pressed fire
     muzzleFlash(tank);
-    if (mine(ev.tank)) { stats.shots++; myFireFeel(ev.weapon); } else ev.weapon === 'mg' ? sfx.mg() : ev.weapon === 'mortar' ? sfx.lob() : sfx.enemyFire();
+    if (mine(ev.tank)) { stats.shots++; myFireFeel(ev.weapon); }
+    else ev.weapon === 'mg' ? sfx.mg() : ev.weapon === 'mortar' ? sfx.lob() : sfx.enemyFire();
   } else if (ev.type === 'hit' && t) {
     explosion(ev.x, ev.z, false);
     const v = tankViews.get(t.id); if (v) v.flash = 1;
@@ -721,7 +726,28 @@ function netEvent(ev) {
 const lerp = (a, b, k) => a + (b - a) * k;
 const lerpAngle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 // Each frame in a 1v1: send my controls, show the server's world smoothly between updates.
-function netStep() {
+// My own tank moves on my screen straight away (prediction). When the server's answer
+// comes back, any difference is fixed smoothly (reconcile). The opponent is drawn a
+// little in the past, between two server updates, so it moves smoothly even when the
+// network stutters.
+const INTERP_DELAY = 0.1; // seconds
+function reconcile(sn, ack) {
+  const me = state.player, d = sn.tanks[net.you];
+  if (sn.phase !== 'fight' || !d.alive || !me.alive) {
+    me.x = d.x; me.z = d.z; me.angle = d.angle;
+    net.hist = []; net.corr.x = net.corr.z = 0;
+    return;
+  }
+  net.lastAck = ack;
+  const h = net.hist.find(e => e.q === ack);
+  if (!h) return;
+  const ex = d.x - h.x, ez = d.z - h.z;
+  net.hist = net.hist.filter(e => e.q > ack);
+  for (const e of net.hist) { e.x += ex; e.z += ez; }
+  if (Math.hypot(ex, ez) > 4) { me.x += ex; me.z += ez; } // way off (e.g. pushed): jump
+  else { net.corr.x += ex; net.corr.z += ez; }
+}
+function netStep(dt) {
   const sn = net.snap;
   if (!sn) return;
   const now = performance.now();
@@ -741,25 +767,55 @@ function netStep() {
     }
     fire = fire || mouseDown;
   }
-  if (now - net.sendAt > 30) {
-    net.sendAt = now;
-    const am = sticks.aim;
-    wsSend({ t: 'input', ix: Math.max(-1, Math.min(1, ix)), iz: Math.max(-1, Math.min(1, iz)), aim, fire, od: net.od, w: net.weapon, ad: aimDist(p, Math.hypot(am.x, am.y)) });
-    net.od = false;
-  }
-  // world: between the last two server updates
-  const gap = Math.max(16, net.snapAt - (net.prevAt || net.snapAt - 33));
-  const k = Math.min(1, (now - net.snapAt) / gap);
-  sn.tanks.forEach((d, i) => {
-    const t = state.tanks[i], from = net.prev?.tanks[i] || d;
-    t.x = lerp(from.x, d.x, k); t.z = lerp(from.z, d.z, k);
-    t.angle = lerpAngle(from.angle, d.angle, k);
-    t.turret = t === p ? aim : lerpAngle(from.turret, d.turret, k);
-    for (const f of ['hp', 'maxHp', 'heat', 'overheated', 'charge', 'lastFire', 'reload', 'overdriveUntil', 'rapidUntil', 'powerUntil', 'weapon', 'switchUntil']) t[f] = d[f];
-    if (d.alive) t.alive = true;
-  });
+  ix = Math.max(-1, Math.min(1, ix)); iz = Math.max(-1, Math.min(1, iz));
   const age = (now - net.snapAt) / 1000;
   state.time = sn.time + Math.min(age, 0.1);
+  const mine = sn.tanks[net.you];
+  // my tank: move now, then ease out any difference the server found
+  if (sn.phase === 'fight' && mine.alive) {
+    p.alive = true;
+    for (const f of ['overdriveUntil', 'speed']) if (mine[f] !== undefined) p[f] = mine[f];
+    driveTank(state, p, ix, iz, dt);
+    const f = Math.min(1, dt * 10);
+    p.x += net.corr.x * f; p.z += net.corr.z * f;
+    net.corr.x -= net.corr.x * f; net.corr.z -= net.corr.z * f;
+  } else { p.x = mine.x; p.z = mine.z; p.angle = mine.angle; }
+  p.turret = aim;
+  // fire: show my shot at once, the server confirms it
+  const w = net.weapon || mine.weapon || 'cannon';
+  if (fire && sn.phase === 'fight' && mine.alive && !mine.overheated && state.time >= (mine.switchUntil ?? -1)
+      && w === mine.weapon && state.time - Math.max(mine.lastFire, net.myLastFire) >= fireDelay(state, p)) {
+    net.myLastFire = state.time; net.localFxAt = now;
+    muzzleFlash(p); myFireFeel(w); stats.shots++;
+  }
+  if (now - net.sendAt > 30) {
+    net.sendAt = now;
+    const am = sticks.aim, q = ++net.seq;
+    wsSend({ t: 'input', q, ix, iz, aim, fire, od: net.od, w: net.weapon, ad: aimDist(p, Math.hypot(am.x, am.y)) });
+    net.hist.push({ q, x: p.x + net.corr.x, z: p.z + net.corr.z }); // where I will be once corrections finish
+    if (net.hist.length > 90) net.hist.shift();
+    net.od = false;
+  }
+  // opponent: drawn a little in the past, between two buffered server updates
+  const renderT = sn.time + age - INTERP_DELAY;
+  let a = net.buf[0], b = net.buf[net.buf.length - 1];
+  for (let i = 0; i < net.buf.length - 1; i++) {
+    if (net.buf[i].time <= renderT && net.buf[i + 1].time >= renderT) { a = net.buf[i]; b = net.buf[i + 1]; break; }
+  }
+  if (renderT >= b.time) a = b;
+  const k = b.time > a.time ? Math.max(0, Math.min(1, (renderT - a.time) / (b.time - a.time))) : 1;
+  sn.tanks.forEach((d, i) => {
+    const t = state.tanks[i];
+    if (t !== p) {
+      const from = a.tanks[i], to = b.tanks[i];
+      t.x = lerp(from.x, to.x, k); t.z = lerp(from.z, to.z, k);
+      t.angle = lerpAngle(from.angle, to.angle, k);
+      t.turret = lerpAngle(from.turret, to.turret, k);
+    }
+    for (const f of ['hp', 'maxHp', 'heat', 'overheated', 'charge', 'lastFire', 'reload', 'overdriveUntil', 'rapidUntil', 'powerUntil', 'weapon', 'switchUntil']) t[f] = d[f];
+    if (t === p) t.lastFire = Math.max(d.lastFire, net.myLastFire);
+    if (d.alive) t.alive = true;
+  });
   state.shells = sn.shells.map(sh => ({ ...sh, team: sh.team === state.serverTeam ? 'player' : 'enemy', x: sh.x + sh.vx * Math.min(age, 0.1), z: sh.z + sh.vz * Math.min(age, 0.1) }));
   state.pickups = sn.pickups;
   state.strikes = (sn.strikes || []).map(k => ({ ...k, team: k.team === state.serverTeam ? 'player' : 'enemy' }));
@@ -1321,7 +1377,7 @@ function frame(now) {
   const dt = hitStop > 0 ? realDt * 0.05 : slowMo > 0 ? realDt * 0.4 : realDt;
   const s = state;
 
-  if (net) netStep();
+  if (net) netStep(dt);
   else if (s.status === 'playing' && s.phase === 'fight' && !paused && !inMenu) {
     s.time += dt;
     const p = s.player;
@@ -1550,5 +1606,5 @@ await Promise.all(MODEL_NAMES.map(loadModel));
 newGame();
 $('loading').remove();
 showMenu();
-window.__game = { get state() { return state; }, newGame, netMessage: m => onNetMessage(m) }; // for testing in the console
+window.__game = { get state() { return state; }, get net() { return net; }, newGame, netMessage: m => onNetMessage(m) }; // for testing in the console
 requestAnimationFrame(frame);

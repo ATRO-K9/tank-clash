@@ -33,6 +33,8 @@ const server = http.createServer((req, res) => {
 
 // ---------- 1v1 online: rooms of two players, the server runs the match ----------
 const TICK = 1 / 30;
+const LAG = (+process.env.LAG_MS || 0) / 2; // testing only: fake network delay each way
+const later = fn => (LAG ? setTimeout(fn, LAG) : fn());
 const rooms = new Map();            // code -> room
 let waiting = null;                 // room of someone waiting for Quick Match
 const send = (ws, msg) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); };
@@ -56,8 +58,8 @@ function startMatch(room) {
   clearInterval(room.timer);
   room.timer = setInterval(() => {
     const events = stepDuel(room.state, room.inputs, TICK);
-    const msg = JSON.stringify({ t: 'snap', s: snapshot(room.state), ev: packEvents(room.state, events) });
-    for (const ws of room.players) if (ws.readyState === 1) ws.send(msg);
+    const msg = JSON.stringify({ t: 'snap', s: snapshot(room.state), ev: packEvents(room.state, events), ack: room.inputs.map(i => i.q || 0) });
+    for (const ws of room.players) later(() => { if (ws.readyState === 1) ws.send(msg); });
     if (room.state.status === 'over') { clearInterval(room.timer); room.timer = null; }
   }, TICK * 1000);
 }
@@ -73,12 +75,17 @@ function leave(ws) {
 }
 const wss = new WebSocketServer({ server, path: '/ws' });
 wss.on('connection', ws => {
-  ws.on('message', raw => {
+  ws.on('message', raw => later(() => onMessage(ws, raw)));
+  ws.on('close', () => leave(ws));
+});
+function onMessage(ws, raw) {
+  {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'input' && ws.room) {
       ws.room.inputs[ws.slot] = {
         ix: Math.max(-1, Math.min(1, +m.ix || 0)), iz: Math.max(-1, Math.min(1, +m.iz || 0)),
         aim: Number.isFinite(m.aim) ? m.aim : null, fire: !!m.fire, od: !!m.od,
+        q: Number.isInteger(m.q) ? m.q : 0,
         w: WEAPON_IDS.includes(m.w) ? m.w : null, ad: Number.isFinite(m.ad) ? Math.max(0, Math.min(60, m.ad)) : null,
       };
     } else if (m.t === 'quick') {
@@ -103,8 +110,7 @@ wss.on('connection', ws => {
       for (const other of ws.room.players) if (other !== ws) send(other, { t: 'rematch' });
       if (ws.room.rematch.every(Boolean)) startMatch(ws.room);
     } else if (m.t === 'leave') leave(ws);
-  });
-  ws.on('close', () => leave(ws));
-});
+  }
+}
 
 server.listen(PORT, () => console.log(`Tank game running: http://localhost:${PORT}`));
