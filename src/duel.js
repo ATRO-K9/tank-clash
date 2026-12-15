@@ -1,7 +1,7 @@
 // 1v1 duel rules. Pure logic: runs on the server, tested in Node.
 // Two player tanks: tank 0 (team 'player') and tank 1 (team 'enemy'), so shells only hurt the other one.
 import {
-  createGame, makePlayer, driveTank, tryFire, updateShells,
+  createGame, makePlayer, driveTank, tryFire, updateShells, updateStrikes, setWeapon,
   PICKUPS, BUFF_TIME, OVERDRIVE_TIME, HEAT_COOL, OVERHEAT_COOL,
 } from './logic.js';
 
@@ -18,7 +18,7 @@ function placeTanks(s) {
   s.tanks.forEach((t, i) => {
     const [x, z, a] = SPAWNS[flip ? 1 - i : i];
     const fresh = makePlayer(x, z, a);
-    Object.assign(t, fresh, { id: t.id, team: t.team });
+    Object.assign(t, fresh, { id: t.id, team: t.team, weapon: t.weapon || 'cannon' });
   });
 }
 
@@ -57,7 +57,7 @@ export function stepDuel(s, inputs, dt) {
     if (s.time >= s.phaseEnd) {
       s.round += 1;
       placeTanks(s);
-      s.shells = []; s.pickups = [];
+      s.shells = []; s.pickups = []; s.strikes = [];
       s.phase = 'countdown'; s.phaseEnd = s.time + COUNTDOWN;
       s.nextPickupAt = s.time + COUNTDOWN + PICKUP_EVERY;
     }
@@ -73,7 +73,8 @@ export function stepDuel(s, inputs, dt) {
       t.charge = 0; t.overdriveUntil = s.time + OVERDRIVE_TIME;
       events.push({ type: 'overdrive', tank: i });
     }
-    if (inp.fire && tryFire(s, t, s.time)) events.push({ type: 'fire', tank: i });
+    if (inp.w) setWeapon(s, t, inp.w);
+    if (inp.fire && tryFire(s, t, s.time, 0, inp.ad)) events.push({ type: 'fire', tank: i, weapon: t.weapon });
     if (t.heat > 0) {
       t.heat = Math.max(0, t.heat - (t.overheated ? OVERHEAT_COOL : HEAT_COOL) * dt);
       if (t.heat === 0) t.overheated = false;
@@ -82,6 +83,7 @@ export function stepDuel(s, inputs, dt) {
   });
 
   for (const ev of updateShells(s, dt)) events.push(ev);
+  for (const ev of updateStrikes(s)) events.push(ev);
 
   // pickups: appear on fixed spots, first tank to drive over takes it
   if (s.time >= s.nextPickupAt) {
@@ -132,8 +134,10 @@ export function snapshot(s) {
       alive: t.alive, heat: Math.round(t.heat), overheated: t.overheated, charge: Math.round(t.charge),
       lastFire: r2(t.lastFire), reload: t.reload,
       overdriveUntil: r2(t.overdriveUntil), rapidUntil: r2(t.rapidUntil), powerUntil: r2(t.powerUntil),
+      weapon: t.weapon, switchUntil: r2(t.switchUntil),
     })),
-    shells: s.shells.map(sh => ({ id: sh.id, x: r2(sh.x), z: r2(sh.z), vx: r2(sh.vx), vz: r2(sh.vz), team: sh.team })),
+    shells: s.shells.map(sh => ({ id: sh.id, x: r2(sh.x), z: r2(sh.z), vx: r2(sh.vx), vz: r2(sh.vz), team: sh.team, size: sh.size })),
+    strikes: s.strikes.map(k => ({ id: k.id, x: r2(k.x), z: r2(k.z), sx: r2(k.sx), sz: r2(k.sz), born: r2(k.born), at: r2(k.at), r: k.r, team: k.team })),
     pickups: s.pickups.map(k => ({ id: k.id, kind: k.kind, x: k.x, z: k.z, life: 999 })),
   };
 }

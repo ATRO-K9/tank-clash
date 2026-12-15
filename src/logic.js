@@ -18,6 +18,29 @@ export const PLAYER_BASE = {
   multishot: 1, multiSpread: 0.09, splash: 0, armor: 0,
   regenRate: 3, regenDelay: 5, crit: 0.1, heatPerShot: 32,
 };
+// Player weapons. Numbers multiply the tank's own stats, so upgrades help every weapon.
+export const WEAPONS = {
+  cannon: { name: 'Cannon',       reload: 1,    damage: 1,    speed: 1,    life: 1,   heat: 1,    spread: 0,    splash: 1, splashAdd: 0 },
+  mg:     { name: 'Machine Gun',  reload: 0.16, damage: 0.26, speed: 1.35, life: 0.6, heat: 0.2,  spread: 0.07, splash: 0, splashAdd: 0, size: 0.5 },
+  mortar: { name: 'Mortar',       reload: 1.9,  damage: 1.8,  heat: 1.15, mortar: true, range: [7, 36], blast: 3.6 },
+  heavy:  { name: 'Heavy Cannon', reload: 2.3,  damage: 3,    speed: 1.55, life: 1.3, heat: 2.1,  spread: 0,    splash: 1, splashAdd: 1, pierce: 2, size: 1.7 },
+};
+export const WEAPON_IDS = Object.keys(WEAPONS);
+export const SWITCH_TIME = 0.35; // seconds to change weapon
+const NO_WEAPON = WEAPONS.cannon; // enemy tanks fire like a plain cannon
+
+export function setWeapon(s, tank, id) {
+  if (!WEAPONS[id] || tank.weapon === id || !tank.alive) return false;
+  tank.weapon = id;
+  tank.switchUntil = s.time + SWITCH_TIME;
+  return true;
+}
+// seconds between shots right now
+export function fireDelay(s, tank) {
+  const w = WEAPONS[tank.weapon] || NO_WEAPON;
+  return tank.reload * w.reload * (tank.overdriveUntil > s.time ? 0.35 : 1) * (tank.rapidUntil > s.time ? 0.5 : 1);
+}
+
 // Gun heat: every shot adds heat; at 100 the gun locks until it cools right down.
 export const HEAT_COOL = 26;          // heat lost per second
 export const OVERHEAT_COOL = 45;      // heat lost per second while locked
@@ -134,6 +157,7 @@ export function makePlayer(x, z, angle) {
     regenRate: b.regenRate, regenDelay: b.regenDelay, crit: b.crit, vamp: 0,
     heat: 0, overheated: false, heatPerShot: b.heatPerShot, facing: PLAYER_FACING,
     charge: 0, overdriveUntil: -1, rapidUntil: -1, powerUntil: -1,
+    weapon: 'cannon', switchUntil: -1,
     ai: null,
   };
 }
@@ -305,33 +329,54 @@ function stepTo(s, tank, x, z) {
 }
 
 // Fire if reloaded. Fires `multishot` shells fanned out. Returns the first shell or null.
-export function tryFire(s, tank, now, spread = 0) {
+// Fire the tank's weapon. aimDist (mortar only): how far away to drop the shell.
+export function tryFire(s, tank, now, spread = 0, aimDist = null) {
   if (!tank.alive || s.status !== 'playing' || s.phase !== 'fight') return null;
+  const w = WEAPONS[tank.weapon] || NO_WEAPON;
   const od = tank.overdriveUntil > s.time;
-  const reload = tank.reload * (od ? 0.35 : 1) * (tank.rapidUntil > s.time ? 0.5 : 1);
-  if (now - tank.lastFire < reload) return null;
-  if (tank.overheated) return null;
+  if (now - tank.lastFire < fireDelay(s, tank)) return null;
+  if (tank.overheated || now < (tank.switchUntil ?? -1)) return null;
   tank.lastFire = now;
   if (tank.heatPerShot && !od) {
-    tank.heat += tank.heatPerShot;
+    tank.heat += tank.heatPerShot * w.heat;
     if (tank.heat >= 100) { tank.heat = 100; tank.overheated = true; }
   }
   const n = (tank.multishot || 1) + (od ? 2 : 0);
   const power = tank.powerUntil > s.time ? 1.6 : 1;
-  const wobble = spread ? (s.rand() * 2 - 1) * spread : 0;
-  const muzzle = MUZZLE * (tank.size || 1);
   let first = null;
+  if (w.mortar) { // lobbed shell: lands where you aim, over any wall
+    const want = Number.isFinite(aimDist) ? aimDist : (w.range[0] + w.range[1]) / 2;
+    const d = Math.max(w.range[0], Math.min(w.range[1], want));
+    for (let k = 0; k < n; k++) {
+      const a = tank.turret + (k - (n - 1) / 2) * 0.12, dd = d + (k ? (s.rand() - 0.5) * 3 : 0);
+      const x = Math.max(-MAP_HALF, Math.min(MAP_HALF, tank.x + dirX(a) * dd));
+      const z = Math.max(-MAP_HALF, Math.min(MAP_HALF, tank.z + dirZ(a) * dd));
+      const strike = {
+        id: s.nextStrikeId++, x, z, sx: tank.x, sz: tank.z, born: s.time, at: s.time + 0.55 + dd * 0.028,
+        r: w.blast + (tank.splash || 0) * 0.4 + (od ? 1 : 0), damage: tank.damage * w.damage * power,
+        team: tank.team, owner: tank.id,
+      };
+      if (tank.crit && s.rand() < tank.crit) { strike.crit = true; strike.damage *= 2.5; }
+      s.strikes.push(strike);
+      first ??= strike;
+    }
+    return first;
+  }
+  const wobble = (spread ? (s.rand() * 2 - 1) * spread : 0) + (w.spread ? (s.rand() * 2 - 1) * w.spread : 0);
+  const muzzle = MUZZLE * (tank.size || 1);
   for (let k = 0; k < n; k++) {
     const a = tank.turret + wobble + (k - (n - 1) / 2) * (tank.multiSpread || 0);
-    const speed = tank.shellSpeed || PLAYER_BASE.shellSpeed;
+    const speed = (tank.shellSpeed || PLAYER_BASE.shellSpeed) * w.speed;
     const shell = {
       id: s.nextShellId++, owner: tank.id, team: tank.team,
       x: tank.x + dirX(tank.turret) * muzzle,
       z: tank.z + dirZ(tank.turret) * muzzle,
       vx: dirX(a) * speed, vz: dirZ(a) * speed,
-      damage: tank.damage * power, splash: (tank.splash || 0) + (od ? 2 : 0),
-      life: SHELL_LIFE,
+      damage: tank.damage * w.damage * power, splash: ((tank.splash || 0) + (od ? 2 : 0)) * w.splash + w.splashAdd,
+      life: SHELL_LIFE * w.life,
     };
+    if (w.pierce) { shell.pierce = w.pierce; shell.hits = []; }
+    if (w.size) shell.size = w.size;
     if (tank.crit && s.rand() < tank.crit) { shell.crit = true; shell.damage *= 2.5; }
     s.shells.push(shell);
     first ??= shell;
@@ -415,10 +460,15 @@ export function updateShells(s, dt) {
         done = true; break;
       }
       for (const t of allTanks(s)) {
-        if (!t.alive || t.id === sh.owner || t.team === sh.team) continue;
+        if (!t.alive || t.id === sh.owner || t.team === sh.team || sh.hits?.includes(t.id)) continue;
         if (Math.hypot(sh.x - t.x, sh.z - t.z) < t.r) {
           const side = hitSide(t, sh.x - sh.vx * 0.06, sh.z - sh.vz * 0.06);
           damageTank(s, t, sh.damage ?? 10, events, sh.x, sh.z, false, !!sh.crit, side);
+          if (sh.pierce > 0) { // heavy shell punches through and keeps going
+            sh.pierce--; sh.hits.push(t.id); sh.damage *= 0.7;
+            events.push({ type: 'pierce', x: sh.x, z: sh.z });
+            continue;
+          }
           explode(s, sh, sh.x, sh.z, events, t);
           done = true; break;
         }
@@ -658,7 +708,8 @@ export function updateStrikes(s) {
     events.push({ type: 'strike', x: k.x, z: k.z, radius: k.r });
     for (const t of allTanks(s)) {
       if (!t.alive || Math.hypot(t.x - k.x, t.z - k.z) > k.r + t.r * 0.5) continue;
-      damageTank(s, t, k.damage * (t.team === 'enemy' ? 0.5 : 1), events, t.x, t.z, true);
+      if (k.team) { if (t.team !== k.team) damageTank(s, t, k.damage, events, t.x, t.z, true, !!k.crit); } // player mortar
+      else damageTank(s, t, k.damage * (t.team === 'enemy' ? 0.5 : 1), events, t.x, t.z, true); // enemy mortar
     }
     return false;
   });

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
+  setWeapon, fireDelay, WEAPONS, WEAPON_IDS,
   createGame, driveTank, tryFire, updateShells, updateEnemies, updateStatus, updatePlayer,
   updateWave, chooseUpgrade, UPGRADES, ENEMY_TYPES,
   angleTo, MAP_HALF, MUZZLE, updatePickups, activateOverdrive, PICKUPS,
@@ -57,6 +58,10 @@ function tone(f0, f1, dur, vol = 0.2, type = 'square', delay = 0) {
 const sfx = {
   fire: () => { boom(0.5, 2200, 0.25); tone(140, 50, 0.15, 0.25, 'sine'); },
   enemyFire: () => boom(0.18, 1200, 0.2),
+  mg: () => { boom(0.14, 3400, 0.06); tone(900, 300, 0.04, 0.05, 'square'); },
+  heavy: () => { boom(0.95, 900, 0.55); tone(90, 30, 0.45, 0.4, 'sine'); },
+  lob: () => { boom(0.3, 700, 0.3); tone(220, 520, 0.25, 0.12, 'sine'); },
+  swap: () => { tone(500, 900, 0.06, 0.08, 'square'); tone(900, 1200, 0.05, 0.06, 'square', 0.07); },
   hit: crit => { boom(0.35, 3000, 0.12); tone(crit ? 1400 : 700, crit ? 1800 : 500, 0.08, 0.12); },
   hurt: () => { boom(0.5, 600, 0.3); tone(90, 40, 0.25, 0.3, 'sawtooth'); },
   kill: big => { boom(big ? 1 : 0.8, 1800, big ? 1.4 : 0.8); tone(70, 30, 0.5, 0.4, 'sine'); },
@@ -407,6 +412,54 @@ const TIPS = {
   medic: 'Medics repair other tanks (green beams). Kill them FIRST.',
 };
 
+// turret for each weapon (the cannon uses the loaded model)
+function weaponTurret(kind) {
+  const g = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({ name: 'turret', color: 0xcdb68c, roughness: 0.7, metalness: 0.2 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x2b2f34, roughness: 0.45, metalness: 0.7 });
+  const mark = new THREE.MeshStandardMaterial({ name: 'marker', color: ALLY, emissive: ALLY, emissiveIntensity: 2.5 });
+  const add = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, parent = g) => {
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); parent.add(m); return m;
+  };
+  if (kind === 'mg') {
+    add(new THREE.BoxGeometry(1.6, 0.55, 1.3), paint, -0.1, 0.28, 0);
+    add(new THREE.BoxGeometry(0.12, 0.57, 1.32), mark, -0.55, 0.28, 0);
+    add(new THREE.BoxGeometry(0.6, 0.45, 0.4), metal, -0.3, 0.3, 0.84);
+    const spin = new THREE.Group(); spin.position.set(0.7, 0.32, 0); g.add(spin);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      add(new THREE.CylinderGeometry(0.055, 0.055, 1.9, 6), metal, 1, Math.cos(a) * 0.13, Math.sin(a) * 0.13, 0, 0, Math.PI / 2, spin);
+    }
+    for (const x of [0.2, 1.4, 1.9]) add(new THREE.CylinderGeometry(0.21, 0.21, 0.1, 12), metal, x, 0, 0, 0, 0, Math.PI / 2, spin);
+    g.userData.spin = spin;
+  } else if (kind === 'mortar') {
+    add(new THREE.CylinderGeometry(0.95, 1.05, 0.45, 18), paint, 0, 0.22, 0);
+    add(new THREE.CylinderGeometry(0.97, 0.97, 0.08, 18), mark, 0, 0.36, 0);
+    const e = 0.85, len = 1.9, dx = Math.cos(e), dy = Math.sin(e);
+    add(new THREE.CylinderGeometry(0.3, 0.36, len, 14), metal, 0.15 + dx * len / 2, 0.5 + dy * len / 2, 0, 0, 0, e - Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.4, 0.4, 0.16, 14), metal, 0.15 + dx * len, 0.5 + dy * len, 0, 0, 0, e - Math.PI / 2);
+    for (const z of [-0.45, 0.45]) add(new THREE.BoxGeometry(1.1, 0.8, 0.1), paint, 0.25, 0.75, z, 0, 0, 0.5);
+  } else if (kind === 'heavy') {
+    add(new THREE.BoxGeometry(2.3, 0.72, 1.75), paint, -0.1, 0.36, 0);
+    add(new THREE.BoxGeometry(0.9, 0.5, 1.6), paint, 1.2, 0.3, 0, 0, 0, -0.35);
+    add(new THREE.BoxGeometry(0.12, 0.74, 1.77), mark, -0.7, 0.36, 0);
+    add(new THREE.CylinderGeometry(0.15, 0.19, 4, 12), metal, 2.9, 0.42, 0, 0, 0, Math.PI / 2);
+    add(new THREE.CylinderGeometry(0.25, 0.25, 0.6, 12), metal, 2.6, 0.42, 0, 0, 0, Math.PI / 2);
+    add(new THREE.BoxGeometry(0.5, 0.32, 0.46), metal, 4.95, 0.42, 0);
+  }
+  g.traverse(o => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  return g;
+}
+function swapTurret(v, tank) {
+  const kind = tank.weapon || 'cannon';
+  v.turret.remove(v.turretModel);
+  eachMaterial(v.turretModel, m => m.dispose());
+  v.turretModel = kind === 'cannon' ? spawn('tank_turret') : weaponTurret(kind);
+  v.turret.add(v.turretModel);
+  paintTank(v.turretModel, tank);
+  v.weapon = kind;
+}
+
 function makeTankView(tank) {
   const root = new THREE.Group();
   const body = spawn('tank_body');
@@ -435,7 +488,7 @@ function makeTankView(tank) {
     aura.rotation.x = -Math.PI / 2; aura.position.y = 0.08; aura.visible = false;
     root.add(aura);
   }
-  return { root, turret, turretModel, bar, fg, aura, recoil: 0, dead: false, flash: 0, barY: 3.0 * (tank.size || 1) };
+  return { root, turret, turretModel, bar, fg, aura, recoil: 0, dead: false, flash: 0, barY: 3.0 * (tank.size || 1), weapon: 'cannon' };
 }
 
 function makeObstacleView(o) {
@@ -611,7 +664,7 @@ function netEvent(ev) {
   if (ev.type === 'fire') {
     const tank = SLOT(ev.tank);
     muzzleFlash(tank);
-    if (mine(ev.tank)) { stats.shots++; shake = Math.max(shake, 0.25); sfx.fire(); } else sfx.enemyFire();
+    if (mine(ev.tank)) { stats.shots++; myFireFeel(ev.weapon); } else ev.weapon === 'mg' ? sfx.mg() : ev.weapon === 'mortar' ? sfx.lob() : sfx.enemyFire();
   } else if (ev.type === 'hit' && t) {
     explosion(ev.x, ev.z, false);
     const v = tankViews.get(t.id); if (v) v.flash = 1;
@@ -625,6 +678,8 @@ function netEvent(ev) {
     }
     if (!ev.splash && ev.side === 'rear') popText(ev.x, 3.3, ev.z, 'REAR HIT!', 'rear');
   } else if (ev.type === 'wall') dust(ev.x, ev.z);
+  else if (ev.type === 'pierce') fireball(ev.x, 1.2, ev.z, 0.8, 0xfff0a0);
+  else if (ev.type === 'strike') { explosion(ev.x, ev.z, true); shockwave(ev.x, ev.z, ev.radius * 1.6, 0xff5a3d); sfx.kill(false); shake = Math.max(shake, 0.5); }
   else if (ev.type === 'blast') { fireball(ev.x, 1, ev.z, ev.radius, 0xff7a22); shockwave(ev.x, ev.z, ev.radius); }
   else if (ev.type === 'kill' && t) {
     t.alive = false;
@@ -688,7 +743,8 @@ function netStep() {
   }
   if (now - net.sendAt > 30) {
     net.sendAt = now;
-    wsSend({ t: 'input', ix: Math.max(-1, Math.min(1, ix)), iz: Math.max(-1, Math.min(1, iz)), aim, fire, od: net.od });
+    const am = sticks.aim;
+    wsSend({ t: 'input', ix: Math.max(-1, Math.min(1, ix)), iz: Math.max(-1, Math.min(1, iz)), aim, fire, od: net.od, w: net.weapon, ad: aimDist(p, Math.hypot(am.x, am.y)) });
     net.od = false;
   }
   // world: between the last two server updates
@@ -699,13 +755,14 @@ function netStep() {
     t.x = lerp(from.x, d.x, k); t.z = lerp(from.z, d.z, k);
     t.angle = lerpAngle(from.angle, d.angle, k);
     t.turret = t === p ? aim : lerpAngle(from.turret, d.turret, k);
-    for (const f of ['hp', 'maxHp', 'heat', 'overheated', 'charge', 'lastFire', 'reload', 'overdriveUntil', 'rapidUntil', 'powerUntil']) t[f] = d[f];
+    for (const f of ['hp', 'maxHp', 'heat', 'overheated', 'charge', 'lastFire', 'reload', 'overdriveUntil', 'rapidUntil', 'powerUntil', 'weapon', 'switchUntil']) t[f] = d[f];
     if (d.alive) t.alive = true;
   });
   const age = (now - net.snapAt) / 1000;
   state.time = sn.time + Math.min(age, 0.1);
   state.shells = sn.shells.map(sh => ({ ...sh, team: sh.team === state.serverTeam ? 'player' : 'enemy', x: sh.x + sh.vx * Math.min(age, 0.1), z: sh.z + sh.vz * Math.min(age, 0.1) }));
   state.pickups = sn.pickups;
+  state.strikes = (sn.strikes || []).map(k => ({ ...k, team: k.team === state.serverTeam ? 'player' : 'enemy' }));
   updateHud();
   $('wave').textContent = sn.round;
   $('score').textContent = `${sn.wins[net.you]} - ${sn.wins[1 - net.you]}`;
@@ -840,11 +897,27 @@ function dust(x, z) {
   fireball(x, 0.9, z, 0.5, 0xffd890);
 }
 function muzzleFlash(tank) {
-  const m = MUZZLE * (tank.size || 1) + 0.1;
+  const w = tank.weapon || 'cannon';
+  if (w === 'mortar') { // puff from the tube, pointing up
+    const x = tank.x + Math.cos(tank.turret) * 1.4, z = tank.z - Math.sin(tank.turret) * 1.4;
+    fireball(x, 2.9, z, 0.6, 0xfff0a0);
+    smoke(x, 3, z, 1, 1.2, 0, 0.7);
+    tankViews.get(tank.id).recoil = 0.6;
+    return;
+  }
+  const m = (w === 'heavy' ? 5.2 : w === 'mg' ? 3 : MUZZLE) * (tank.size || 1) + 0.1;
   const x = tank.x + Math.cos(tank.turret) * m, z = tank.z - Math.sin(tank.turret) * m;
-  fireball(x, 1.21, z, 0.55, 0xfff0a0);
-  smoke(x, 1.2, z, 0.6, 0.6, 0, 0.55);
-  tankViews.get(tank.id).recoil = 1;
+  const big = w === 'heavy' ? 1.7 : w === 'mg' ? 0.45 : 1;
+  fireball(x, 1.3, z, 0.55 * big, 0xfff0a0);
+  if (w !== 'mg' || Math.random() < 0.3) smoke(x, 1.2, z, 0.6 * big, 0.6 * big, 0, 0.55);
+  tankViews.get(tank.id).recoil = w === 'heavy' ? 1.8 : w === 'mg' ? 0.25 : 1;
+}
+// sound and shake when I fire
+function myFireFeel(w) {
+  if (w === 'mg') { sfx.mg(); shake = Math.max(shake, 0.06); }
+  else if (w === 'heavy') { sfx.heavy(); shake = Math.max(shake, 0.75); hitStop = Math.max(hitStop, 0.03); }
+  else if (w === 'mortar') { sfx.lob(); shake = Math.max(shake, 0.3); }
+  else { sfx.fire(); shake = Math.max(shake, 0.25); }
 }
 function wreck(view) {
   view.dead = true;
@@ -884,8 +957,10 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR' && state && !net && !inMenu) newGame();
   if (e.code === 'Space' || e.code === 'KeyE') useOverdrive();
   if (e.code === 'Space') e.preventDefault();
-  const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code);
-  if (n >= 0 && !net && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
+  const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+  if (n >= 0 && n < 3 && !net && state?.phase === 'upgrade' && state.offer[n]) pickUpgrade(state.offer[n]);
+  else if (n >= 0) selectWeapon(WEAPON_IDS[n]);
+  if (e.code === 'KeyQ') cycleWeapon(1);
 });
 addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mouseDown = false; if (state && !paused) togglePause(true); });
@@ -960,7 +1035,17 @@ function assistAim(p, a) {
     const d = Math.abs(Math.atan2(Math.sin(angleTo(p.x, p.z, e.x, e.z) - a), Math.cos(angleTo(p.x, p.z, e.x, e.z) - a)));
     if (d < bd) { bd = d; best = e; }
   }
+  assistTarget = best;
   return best ? angleTo(p.x, p.z, best.x, best.z) : a;
+}
+let assistTarget = null;
+// how far to throw a mortar shell: the mouse point, the locked enemy, or how far the stick is pushed
+function aimDist(p, stickMag) {
+  if (sticks.aim.id !== null) {
+    if (assistTarget?.alive) return Math.hypot(assistTarget.x - p.x, assistTarget.z - p.z);
+    return 8 + Math.min(1, stickMag) * 26;
+  }
+  return Math.hypot(aimPoint.x - p.x, aimPoint.z - p.z);
 }
 addEventListener('pointerup', e => { if (e.button === 0) mouseDown = false; });
 addEventListener('pointermove', e => {
@@ -1015,6 +1100,60 @@ $('p-restart').addEventListener('click', () => { if (net) togglePause(false); el
 $('p-menu').addEventListener('click', () => showMenu());
 $('to-menu').addEventListener('click', () => showMenu());
 $('m-solo').addEventListener('click', () => { audio(); newGame(); });
+// ---------- weapon bar ----------
+const WEAPON_ICONS = {
+  cannon: '<svg viewBox="0 0 40 24"><rect x="4" y="8" width="16" height="10" rx="2"/><rect x="18" y="11" width="18" height="4" rx="1"/></svg>',
+  mg: '<svg viewBox="0 0 40 24"><rect x="4" y="8" width="13" height="10" rx="2"/><rect x="16" y="9" width="20" height="2"/><rect x="16" y="12" width="20" height="2"/><rect x="16" y="15" width="20" height="2"/></svg>',
+  mortar: '<svg viewBox="0 0 40 24"><ellipse cx="14" cy="19" rx="10" ry="3"/><rect x="14" y="3" width="7" height="16" rx="2" transform="rotate(35 17 11)"/><path d="M30 4 q4 -3 7 2" stroke="currentColor" fill="none" stroke-width="1.5" stroke-dasharray="2 2"/></svg>',
+  heavy: '<svg viewBox="0 0 40 24"><rect x="2" y="7" width="15" height="12" rx="2"/><rect x="15" y="11" width="20" height="5" rx="1"/><rect x="34" y="9" width="5" height="9" rx="1"/></svg>',
+};
+const SHORT_NAMES = { cannon: 'Cannon', mg: 'Minigun', mortar: 'Mortar', heavy: 'Heavy' };
+const weaponsEl = $('weapons');
+for (const [i, id] of WEAPON_IDS.entries()) {
+  const b = document.createElement('button');
+  b.className = 'wpn'; b.dataset.w = id;
+  b.innerHTML = `${WEAPON_ICONS[id]}<span>${SHORT_NAMES[id]}</span><kbd>${i + 1}</kbd><i></i>`;
+  b.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); audio(); selectWeapon(id); });
+  weaponsEl.append(b);
+}
+function myWeapon() { return net ? (net.weapon || state.player.weapon || 'cannon') : state?.player.weapon || 'cannon'; }
+function selectWeapon(id) {
+  if (!state || inMenu || paused || !WEAPONS[id] || id === myWeapon()) return;
+  if (net) net.weapon = id;
+  else if (!setWeapon(state, state.player, id)) return;
+  sfx.swap();
+  const t = myWeapon();
+  bannerTip(WEAPONS[t].name, WEAPON_TIPS[t]);
+}
+function cycleWeapon(dir) {
+  const i = WEAPON_IDS.indexOf(myWeapon());
+  selectWeapon(WEAPON_IDS[(i + dir + WEAPON_IDS.length) % WEAPON_IDS.length]);
+}
+const WEAPON_TIPS = {
+  cannon: 'All-round gun.',
+  mg: 'Hold fire to spray bullets. Shreds light tanks. Watch the heat.',
+  mortar: 'Fires over walls. The shell lands where you aim (blue circle).',
+  heavy: 'Huge damage, goes through tanks. Slow to reload.',
+};
+let tipTimer = 0;
+function bannerTip(title, text) {
+  const el = $('wpn-tip');
+  el.innerHTML = `<b>${title}</b> ${text}`;
+  el.classList.add('show');
+  clearTimeout(tipTimer); tipTimer = setTimeout(() => el.classList.remove('show'), 1800);
+}
+function updateWeaponBar() {
+  if (!state) return;
+  const p = state.player, cur = myWeapon();
+  const r = Math.min(1, (state.time - p.lastFire) / fireDelay(state, p));
+  for (const b of weaponsEl.children) {
+    const on = b.dataset.w === cur;
+    b.classList.toggle('on', on);
+    b.lastChild.style.transform = `scaleX(${on ? r : 1})`;
+  }
+}
+addEventListener('wheel', e => { if (state && !inMenu && !paused && document.body.classList.contains('playing')) cycleWeapon(e.deltaY > 0 ? 1 : -1); }, { passive: true });
+
 // map picker: choosing a map shows it behind the menu straight away
 const mapsEl = $('m-maps');
 for (const id of MAP_IDS) {
@@ -1079,7 +1218,7 @@ function updateHud() {
   const segsOn = Math.ceil(p.hp / 25);
   hpSegs.forEach((s, i) => s.classList.toggle('off', i >= segsOn));
   $('hp-segs').classList.toggle('low', p.hp <= 25);
-  const r = Math.min(1, (state.time - p.lastFire) / p.reload);
+  const r = Math.min(1, (state.time - p.lastFire) / fireDelay(state, p));
   $('reload-fill').style.width = (r * 100) + '%';
   $('reload-fill').classList.toggle('ready', r >= 1);
   crosshair.style.setProperty('--p', r);
@@ -1170,6 +1309,9 @@ const healBeams = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.L
 healBeams.frustumCulled = false;
 scene.add(healBeams);
 const camTarget = new THREE.Vector3(), camLook = new THREE.Vector3();
+const mortarRing = new THREE.Mesh(new THREE.RingGeometry(3.2, 3.6, 40, 1, 0, Math.PI * 1.7), new THREE.MeshBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: 0.8, depthWrite: false }));
+mortarRing.rotation.x = -Math.PI / 2; mortarRing.visible = false;
+scene.add(mortarRing);
 
 function frame(now) {
   timer.update(now);
@@ -1201,7 +1343,7 @@ function frame(now) {
       if (raycaster.ray.intersectPlane(aimPlane, aimPoint)) p.turret = angleTo(p.x, p.z, aimPoint.x, aimPoint.z);
     }
 
-    if ((mouseDown || touchFire) && tryFire(s, p, s.time)) { stats.shots++; muzzleFlash(p); shake = Math.max(shake, 0.25); sfx.fire(); }
+    if ((mouseDown || touchFire) && tryFire(s, p, s.time, 0, aimDist(p, amag))) { stats.shots++; muzzleFlash(p); myFireFeel(p.weapon); }
     const before = new Map(s.enemies.map(e => [e.id, e.lastFire]));
     updateEnemies(s, dt, s.time);
     for (const e of s.enemies) if (e.lastFire !== before.get(e.id)) { muzzleFlash(e); e.indirect ? sfx.mortar() : sfx.enemyFire(); }
@@ -1226,6 +1368,7 @@ function frame(now) {
         explosion(ev.x, ev.z, true); shockwave(ev.x, ev.z, ev.radius * 1.6, 0xff5a3d); debris(ev.x, ev.z, 10);
         sfx.kill(false); shake = Math.max(shake, 0.7);
       } else if (ev.type === 'wall') dust(ev.x, ev.z);
+      else if (ev.type === 'pierce') { fireball(ev.x, 1.2, ev.z, 0.8, 0xfff0a0); popText(ev.x, 3.6, ev.z, 'PIERCE!', 'crit'); }
       else if (ev.type === 'blast') { fireball(ev.x, 1, ev.z, ev.radius, 0xff7a22); shockwave(ev.x, ev.z, ev.radius); }
       else if (ev.type === 'kill') {
         const big = ev.target.kind === 'boss' || ev.target.kind === 'heavy';
@@ -1264,6 +1407,8 @@ function frame(now) {
     v.root.position.set(t.x, 0, t.z);
     v.root.rotation.y = t.angle;
     if (!v.dead) v.turret.rotation.y = t.turret - t.angle;
+    if ((t.weapon || 'cannon') !== v.weapon && !v.dead) swapTurret(v, t);
+    if (v.turretModel.userData.spin) v.turretModel.userData.spin.rotation.x += dt * (s.time - t.lastFire < 0.3 ? 40 : 2);
     v.recoil = Math.max(0, v.recoil - dt * 6);
     v.turretModel.position.x = -0.25 * v.recoil;
     v.bar.position.set(t.x, v.barY, t.z);
@@ -1309,6 +1454,7 @@ function frame(now) {
     if (!m) {
       m = new THREE.Mesh(shellGeo, shellMat[sh.team]);
       m.rotation.y = Math.atan2(-sh.vz, sh.vx);
+      if (sh.size) m.scale.set(sh.size * (sh.size < 1 ? 1.4 : 1), sh.size, sh.size);
       world.add(m); shellViews.set(sh.id, m);
     }
     m.position.set(sh.x, 1.21, sh.z);
@@ -1322,16 +1468,28 @@ function frame(now) {
     let v = strikeViews.get(k.id);
     if (!v) {
       v = new THREE.Group();
-      const ring = new THREE.Mesh(new THREE.RingGeometry(k.r - 0.18, k.r, 48), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.9, depthWrite: false }));
-      const fill = new THREE.Mesh(new THREE.CircleGeometry(k.r, 48), new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.25, depthWrite: false }));
+      const col = k.team === 'player' ? 0x35d0ff : 0xff2a1a;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(k.r - 0.18, k.r, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, depthWrite: false }));
+      const fill = new THREE.Mesh(new THREE.CircleGeometry(k.r, 48), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.25, depthWrite: false }));
       ring.rotation.x = fill.rotation.x = -Math.PI / 2;
-      v.add(ring, fill); v.userData.fill = fill;
-      v.position.set(k.x, 0.06, k.z);
+      ring.position.set(k.x, 0.06, k.z); fill.position.set(k.x, 0.06, k.z);
+      v.add(ring, fill); v.userData.fill = fill; v.userData.ring = ring;
+      if (k.sx != null) { // the shell flying in an arc
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), new THREE.MeshBasicMaterial({ color: k.team === 'player' ? 0xbff4ff : 0xffb070 }));
+        v.add(ball); v.userData.ball = ball;
+      }
       world.add(v); strikeViews.set(k.id, v);
     }
-    const t = 1 - Math.max(0, k.at - s.time) / STRIKE_DELAY;
+    const flight = Math.max(0.1, k.at - (k.born ?? k.at - STRIKE_DELAY));
+    const t = Math.min(1, 1 - Math.max(0, k.at - s.time) / flight);
     v.userData.fill.scale.setScalar(Math.max(0.01, t));
-    v.children[0].material.opacity = 0.5 + 0.5 * Math.sin(s.time * 25);
+    v.userData.ring.material.opacity = 0.5 + 0.5 * Math.sin(s.time * 25);
+    const ball = v.userData.ball;
+    if (ball) {
+      const d = Math.hypot(k.x - k.sx, k.z - k.sz), h = 5 + d * 0.22;
+      ball.position.set(k.sx + (k.x - k.sx) * t, 2.6 + (0.3 - 2.6) * t + 4 * h * t * (1 - t), k.sz + (k.z - k.sz) * t);
+      if (Math.random() < 0.5) smoke(ball.position.x, ball.position.y, ball.position.z, 0.25, 0.25, 0, 0.4);
+    }
   }
   for (const [id, v] of strikeViews) if (!liveStrike.has(id)) { world.remove(v); strikeViews.delete(id); }
   // medic repair beams
@@ -1363,6 +1521,16 @@ function frame(now) {
   }
   camera.lookAt(camLook);
   if (weather) weather.update(realDt, camLook.x, camLook.z);
+  updateWeaponBar();
+  // mortar: blue circle where the shell will land
+  const pl = s.player, showRing = pl.alive && myWeapon() === 'mortar' && !inMenu && document.body.classList.contains('playing');
+  mortarRing.visible = showRing;
+  if (showRing) {
+    const w = WEAPONS.mortar, d = Math.max(w.range[0], Math.min(w.range[1], aimDist(pl, Math.hypot(sticks.aim.x, sticks.aim.y))));
+    const tx = pl.x + Math.cos(pl.turret) * d, tz = pl.z - Math.sin(pl.turret) * d;
+    mortarRing.position.set(Math.max(-MAP_HALF, Math.min(MAP_HALF, tx)), 0.07, Math.max(-MAP_HALF, Math.min(MAP_HALF, tz)));
+    mortarRing.rotation.z += realDt;
+  }
   fadeTallCover(realDt);
   sun.position.set(camLook.x - 22, 45, camLook.z + 12);
   sun.target.position.copy(camLook);

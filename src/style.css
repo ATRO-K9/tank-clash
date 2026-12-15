@@ -58,7 +58,7 @@ body.playing canvas, body.playing { cursor: none; }
 #minimap { display: block; width: 180px; height: 180px; border-radius: 8px; }
 
 /* controls help */
-#help { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; font-size: 13px; color: var(--muted); pointer-events: none; transition: opacity 1s; }
+#help { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; font-size: 13px; color: var(--muted); pointer-events: none; transition: opacity 1s; }
 #help.hide { opacity: 0; }
 kbd { display: inline-block; min-width: 22px; padding: 2px 6px; margin-right: 3px; border-radius: 6px; background: var(--glass); border: 1px solid var(--line); color: var(--text); font: 600 12px var(--font); text-align: center; }
 
@@ -378,3 +378,27 @@ body.in-menu #hud, body.in-menu #minimap-card, body.in-menu #feed, body.in-menu 
 .m-desert { background: radial-gradient(circle at 75% 25%, #fff3c4 0 10%, transparent 11%), linear-gradient(170deg, #f0cf96 0 40%, #d6a868 41% 70%, #b9864d); }
 .m-ice    { background: radial-gradient(ellipse at 40% 70%, #8fc3df 0 30%, transparent 31%), linear-gradient(170deg, #f4f8fb, #c6d8e8); }
 .m-jungle { background: radial-gradient(circle at 25% 35%, #3b6b2a 0 22%, transparent 23%), radial-gradient(circle at 75% 55%, #2f5a24 0 25%, transparent 26%), linear-gradient(170deg, #6e8f45, #3c5524); }
+
+/* weapon bar */
+#weapons { display: none; position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 8; gap: 8px; }
+body.playing #weapons { display: flex; }
+body.in-menu #weapons { display: none; }
+.wpn { position: relative; width: 92px; height: 58px; border-radius: 12px; border: 1.5px solid rgba(255,255,255,.14); cursor: pointer; overflow: hidden;
+  background: rgba(14,19,26,.72); backdrop-filter: blur(8px); color: #9fb0c0; display: grid; place-items: center; padding: 5px 4px 6px; touch-action: none;
+  transition: transform .12s, border-color .12s, color .12s; }
+.wpn svg { width: 38px; height: 22px; fill: currentColor; }
+.wpn span { font: 700 9px/1 inherit; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
+.wpn kbd { position: absolute; top: 4px; left: 6px; font: 700 10px/1 inherit; opacity: .55; background: none; border: 0; padding: 0; color: inherit; }
+.wpn i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: #35d0ff; transform-origin: left; opacity: 0; }
+.wpn.on { color: #fff; border-color: #35d0ff; background: rgba(20,60,80,.82); transform: translateY(-4px); box-shadow: 0 0 18px rgba(53,208,255,.35); }
+.wpn.on i { opacity: 1; }
+#wpn-tip { position: fixed; left: 50%; bottom: 92px; transform: translate(-50%, 8px); z-index: 8; padding: 8px 14px; border-radius: 10px; font-size: 13px;
+  background: rgba(14,19,26,.85); color: #dfe8ef; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; white-space: nowrap; }
+#wpn-tip b { color: #35d0ff; letter-spacing: 1px; margin-right: 6px; text-transform: uppercase; }
+#wpn-tip.show { opacity: 1; transform: translate(-50%, 0); }
+body.touch #weapons { bottom: 8px; gap: 5px; }
+body.touch .wpn { width: 58px; height: 44px; padding: 3px 2px 4px; border-radius: 10px; }
+body.touch .wpn span { font-size: 7px; letter-spacing: .3px; }
+body.touch .wpn svg { width: 30px; height: 17px; }
+body.touch .wpn kbd { display: none; }
+body.touch #wpn-tip { bottom: 62px; font-size: 11px; white-space: normal; width: max-content; max-width: 70vw; text-align: center; }

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createDuel, stepDuel, snapshot, packEvents } from './src/duel.js';
 import { MAP_IDS } from './src/maps.js';
+import { WEAPON_IDS } from './src/logic.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8080;
@@ -78,6 +79,7 @@ wss.on('connection', ws => {
       ws.room.inputs[ws.slot] = {
         ix: Math.max(-1, Math.min(1, +m.ix || 0)), iz: Math.max(-1, Math.min(1, +m.iz || 0)),
         aim: Number.isFinite(m.aim) ? m.aim : null, fire: !!m.fire, od: !!m.od,
+        w: WEAPON_IDS.includes(m.w) ? m.w : null, ad: Number.isFinite(m.ad) ? Math.max(0, Math.min(60, m.ad)) : null,
       };
     } else if (m.t === 'quick') {
       leave(ws);
