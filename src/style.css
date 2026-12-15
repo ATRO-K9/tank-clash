@@ -359,8 +359,22 @@ body.touch #hud { top: max(8px, env(safe-area-inset-top)); }
 #m-status.bad { color: var(--enemy); }
 body.online .stats, body.online .solo-only { display: none; }
 body.touch .menu-box { gap: 10px; }
+body.touch .maps .map-card { height: 50px; }
+body.touch .maps .map-card span { font-size: 9px; }
 body.touch .menu-box .brand { font-size: 32px; }
 body.touch .menu-btns .big { padding: 11px 16px; }
 body.touch .menu-btns .big b { font-size: 16px; }
 body.touch .code { font-size: 32px; }
 body.in-menu #hud, body.in-menu #minimap-card, body.in-menu #feed, body.in-menu #buffs, body.in-menu #combo, body.in-menu #banner, body.in-menu #btn-od, body.in-menu .stick { display: none !important; }
+
+/* map picker */
+.maps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
+.map-card { position: relative; height: 66px; border-radius: 11px; border: 2px solid rgba(255,255,255,.15); cursor: pointer; overflow: hidden;
+  display: flex; align-items: flex-end; padding: 0; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.3); transition: transform .12s, border-color .12s; }
+.map-card span { width: 100%; padding: 4px 2px; font: 700 10px/1.1 inherit; letter-spacing: 1px; text-transform: uppercase; background: rgba(0,0,0,.45); }
+.map-card.on { border-color: var(--ally); transform: translateY(-2px); box-shadow: 0 0 0 2px rgba(53,208,255,.35), 0 6px 18px rgba(0,0,0,.35); }
+.map-card:active { transform: scale(.96); }
+.m-base   { background: repeating-linear-gradient(135deg, #f2b51c 0 6px, #1d1f22 6px 12px) top/100% 8px no-repeat, linear-gradient(160deg, #9ea3a8, #5f6468); }
+.m-desert { background: radial-gradient(circle at 75% 25%, #fff3c4 0 10%, transparent 11%), linear-gradient(170deg, #f0cf96 0 40%, #d6a868 41% 70%, #b9864d); }
+.m-ice    { background: radial-gradient(ellipse at 40% 70%, #8fc3df 0 30%, transparent 31%), linear-gradient(170deg, #f4f8fb, #c6d8e8); }
+.m-jungle { background: radial-gradient(circle at 25% 35%, #3b6b2a 0 22%, transparent 23%), radial-gradient(circle at 75% 55%, #2f5a24 0 25%, transparent 26%), linear-gradient(170deg, #6e8f45, #3c5524); }

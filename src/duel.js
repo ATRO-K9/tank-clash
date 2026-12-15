@@ -11,7 +11,7 @@ export const ROUND_BREAK = 3;        // seconds after a round ends
 export const PICKUP_EVERY = 7;       // seconds between pickups
 export const DUEL_REGEN = 2;         // slow armor repair after 6 s without a hit
 const SPAWNS = [[0, 24, Math.PI / 2], [0, -24, -Math.PI / 2]];
-const PICKUP_SPOTS = [[0, 3], [-14, 2], [14, 2], [-22, -14], [22, 14], [-20, 22], [20, -22]];
+export const PICKUP_SPOTS = [[0, 3], [-14, 2], [14, 2], [-22, -14], [22, 14], [-20, 22], [20, -22]];
 
 function placeTanks(s) {
   const flip = s.round % 2 === 0; // swap ends every round
@@ -22,8 +22,8 @@ function placeTanks(s) {
   });
 }
 
-export function createDuel(seed = Date.now()) {
-  const s = createGame(seed);
+export function createDuel(seed = Date.now(), map = 'base') {
+  const s = createGame(seed, 'normal', map);
   s.duel = true;
   const a = makePlayer(0, 0, 0), b = makePlayer(0, 0, 0);
   b.id = 'q'; b.team = 'enemy';

@@ -1,3 +1,4 @@
+import { makeObstacles, validMap } from './maps.js';
 // Pure game rules. No Three.js here, so it can be tested in Node.
 // World is the X/Z ground plane. Angle 0 points to +X; positive angle turns toward -Z
 // (matches Three.js rotation.y). The camera looks toward -Z, so -Z is "up the screen".
@@ -155,35 +156,14 @@ export function makeEnemy(id, kind, x, z, angle = -Math.PI / 2) {
 
 // Fixed map layout. Boxes ('wall' shape): axis-aligned, hw/hd = half sizes.
 // Circles ('rock' shape): radius r. `model` says which 3D model to show.
-function makeObstacles() {
-  const B = (x, z, vertical) => vertical          // concrete barrier, 4 x 1
-    ? { type: 'wall', model: 'wall', x, z, hw: 0.5, hd: 2 }
-    : { type: 'wall', model: 'wall', x, z, hw: 2, hd: 0.5 };
-  const C = (x, z, vertical, tint) => vertical    // shipping container, 6 x 2.5
-    ? { type: 'wall', model: 'container', x, z, hw: 1.25, hd: 3, tint }
-    : { type: 'wall', model: 'container', x, z, hw: 3, hd: 1.25, tint };
-  const F = (x, z) => ({ type: 'rock', model: 'fuel_tank', x, z, r: 1.1 });
-  return [
-    // center bunker
-    B(-4, -2, false), B(4, -2, false), B(-6.5, 0.5, true), B(6.5, 0.5, true),
-    // near the player spawn
-    B(-8, 16, true), B(8, 16, true),
-    // mid-field barriers
-    B(-12, -4, false), B(12, -4, false),
-    // containers
-    C(-16, 8, false, 0), C(16, 8, false, 1), C(-20, -8, true, 2), C(20, -8, true, 3), C(0, -13, false, 1),
-    // fuel tanks
-    F(-22, 18), F(22, 18), F(-25, -2), F(25, -2), F(0, 7), F(-12, -18), F(12, -18), F(5, -26),
-  ];
-}
-
 // Places enemies can appear: the red staging zone at the top, then the top corners of the sides.
-const SPAWN_POINTS = [];
+export const SPAWN_POINTS = [];
 for (const z of [-25.5, -21]) for (let x = -24; x <= 24; x += 4.8) SPAWN_POINTS.push([x, z]);
 for (const z of [-16, -11]) for (const x of [-26.5, 26.5]) SPAWN_POINTS.push([x, z]);
 
-export function createGame(seed = Date.now(), difficulty = 'normal') {
+export function createGame(seed = Date.now(), difficulty = 'normal', map = 'base') {
   const s = {
+    map: validMap(map),
     difficulty: DIFFICULTY[difficulty] ? difficulty : 'normal',
     strikes: [], nextStrikeId: 1,
     rand: rng(seed),
@@ -200,7 +180,7 @@ export function createGame(seed = Date.now(), difficulty = 'normal') {
     upgrades: {},            // id -> times taken
     player: makePlayer(0, 24, Math.PI / 2),
     enemies: [],
-    obstacles: makeObstacles(),
+    obstacles: makeObstacles(map),
     shells: [],
     nextShellId: 1,
     nextEnemyId: 1,

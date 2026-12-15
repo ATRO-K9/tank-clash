@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { createDuel, stepDuel, snapshot, packEvents } from './src/duel.js';
+import { MAP_IDS } from './src/maps.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 8080;
@@ -40,16 +41,17 @@ function newCode() {
   do { c = Array.from({ length: 4 }, () => A[Math.floor(Math.random() * A.length)]).join(''); } while (rooms.has(c));
   return c;
 }
-function makeRoom(ws, quick) {
-  const room = { code: newCode(), players: [ws], inputs: [{}, {}], state: null, timer: null, rematch: [false, false], quick };
+function makeRoom(ws, quick, map) {
+  const room = { map: MAP_IDS.includes(map) ? map : null, code: newCode(), players: [ws], inputs: [{}, {}], state: null, timer: null, rematch: [false, false], quick };
   rooms.set(room.code, room);
   ws.room = room; ws.slot = 0;
   return room;
 }
 function startMatch(room) {
-  room.state = createDuel(Date.now());
+  const map = room.map || MAP_IDS[Math.floor(Math.random() * MAP_IDS.length)];
+  room.state = createDuel(Date.now(), map);
   room.inputs = [{}, {}]; room.rematch = [false, false];
-  room.players.forEach((ws, i) => send(ws, { t: 'start', you: i, code: room.code }));
+  room.players.forEach((ws, i) => send(ws, { t: 'start', you: i, code: room.code, map }));
   clearInterval(room.timer);
   room.timer = setInterval(() => {
     const events = stepDuel(room.state, room.inputs, TICK);
@@ -86,7 +88,7 @@ wss.on('connection', ws => {
       } else { waiting = makeRoom(ws, true); send(ws, { t: 'waiting', quick: true }); }
     } else if (m.t === 'create') {
       leave(ws);
-      const room = makeRoom(ws, false);
+      const room = makeRoom(ws, false, m.map);
       send(ws, { t: 'waiting', code: room.code });
     } else if (m.t === 'join') {
       const room = rooms.get(String(m.code || '').toUpperCase().trim());

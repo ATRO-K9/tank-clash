@@ -8,10 +8,12 @@ import {
   updateStrikes, STRIKE_DELAY, DIFFICULTY,
 } from './logic.js';
 import { createDuel, DUEL_WINS } from './duel.js';
+import { MAP_IDS, MAP_NAMES, validMap } from './maps.js';
+import { LOOKS, groundTextures, outerTexture, obstacleModel, buildBorder, buildDecor, makeWeather } from './themes.js';
 
 // ---------- settings (saved in the browser) ----------
 const SETTINGS_KEY = 'tankclash.settings';
-const settings = Object.assign({ difficulty: 'hard', volume: 0.6, shake: true, numbers: true },
+const settings = Object.assign({ map: 'base', difficulty: 'hard', volume: 0.6, shake: true, numbers: true },
   JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'));
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
 
@@ -142,7 +144,8 @@ function camFocus(px, pz, out = new THREE.Vector3()) {
   return out.set(x, 0, z);
 }
 
-scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x40444a, 1.3));
+const hemi = new THREE.HemisphereLight(0xe8f2ff, 0x40444a, 1.3);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xfff0dc, 2.8);
 sun.castShadow = true;
 sun.shadow.mapSize.set(TOUCH ? 1024 : 2048, TOUCH ? 1024 : 2048);
@@ -240,6 +243,7 @@ ground.receiveShadow = true;
 scene.add(ground);
 
 // gravel outside the base
+let outerMesh, shadeMesh;
 {
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
@@ -249,7 +253,7 @@ scene.add(ground);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(40, 40); t.colorSpace = THREE.SRGBColorSpace;
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
   outer.rotation.x = -Math.PI / 2; outer.position.y = -0.03; outer.receiveShadow = true;
-  scene.add(outer);
+  scene.add(outer); outerMesh = outer;
 
   // dark fade past the arena walls, so the outside reads as "off the map"
   const N = 512, W = 240, d = document.createElement('canvas'); d.width = d.height = N;
@@ -259,14 +263,14 @@ scene.add(ground);
     const out = Math.max(Math.abs(wx), Math.abs(wz)) - (MAP_HALF + 1.4);
     const k = Math.min(1, Math.max(0, out / 3)), a = k * k * (3 - 2 * k) * 0.94;
     const o = (j * N + i) * 4;
-    img.data[o] = 22; img.data[o + 1] = 25; img.data[o + 2] = 31; img.data[o + 3] = a * 255;
+    img.data[o] = 255; img.data[o + 1] = 255; img.data[o + 2] = 255; img.data[o + 3] = a * 255;
   }
   dg.putImageData(img, 0, 0);
   const dt = new THREE.CanvasTexture(d); dt.colorSpace = THREE.SRGBColorSpace;
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(W, W),
-    new THREE.MeshBasicMaterial({ map: dt, transparent: true, depthWrite: false, fog: false }));
+    new THREE.MeshBasicMaterial({ map: dt, color: LOOKS.base.fade, transparent: true, depthWrite: false, fog: false }));
   shade.rotation.x = -Math.PI / 2; shade.position.y = -0.015;
-  scene.add(shade);
+  scene.add(shade); shadeMesh = shade;
 }
 
 // ---------- models ----------
@@ -341,7 +345,51 @@ function buildPerimeter() {
     lamp.position.set(x, 9, z);
     group.add(pole, lamp);
   }
-  scene.add(group);
+  return group;
+}
+
+// ---------- map themes: ground, sky, light, border, weather ----------
+let themeId = null, border = null, weather = null, tallViews = [];
+const themeCache = {};
+function applyTheme(id) {
+  id = validMap(id);
+  if (id === themeId) return;
+  themeId = id;
+  const L = LOOKS[id];
+  scene.background.setHex(L.sky); scene.fog.color.setHex(L.sky); [scene.fog.near, scene.fog.far] = L.fog;
+  hemi.color.setHex(L.hemi[0]); hemi.groundColor.setHex(L.hemi[1]); hemi.intensity = L.hemi[2];
+  sun.color.setHex(L.sun[0]); sun.intensity = L.sun[1];
+  renderer.toneMappingExposure = L.exposure;
+  shadeMesh.material.color.setHex(L.fade);
+  if (!themeCache.base) themeCache.base = { map: ground.material.map, roughnessMap: null, outer: outerMesh.material.map };
+  let c = themeCache[id];
+  if (!c) {
+    c = themeCache[id] = { ...groundTextures(id, TOUCH ? 1024 : 2048, TOUCH ? 0.3 : 1, renderer.capabilities.getMaxAnisotropy()), outer: outerTexture(id) };
+  }
+  if (!c.border) c.border = id === 'base' ? buildPerimeter() : buildBorder(id, TOUCH);
+  if (c.weather === undefined) c.weather = makeWeather(id, TOUCH);
+  ground.material.map = c.map; ground.material.roughnessMap = c.roughnessMap;
+  ground.material.roughness = c.roughnessMap ? 1 : 0.92; ground.material.needsUpdate = true;
+  outerMesh.material.map = c.outer; outerMesh.material.needsUpdate = true;
+  if (border) scene.remove(border);
+  border = c.border; scene.add(border);
+  if (weather) scene.remove(weather.object);
+  weather = c.weather; if (weather) scene.add(weather.object);
+}
+// tall tree tops fade out when a tank is hidden under them
+function fadeTallCover(dt) {
+  const tanks = [state.player, ...state.enemies];
+  for (const v of tallViews) {
+    let hide = false;
+    for (const t of tanks) {
+      if (!t.alive) continue;
+      const dx = t.x - v.x, dz = t.z - v.z;
+      if (Math.abs(dx) < 3.4 && dz > -7 && dz < 1.5) { hide = true; break; }
+    }
+    const m = v.mesh.material, goal = hide ? 0.3 : 1;
+    m.opacity += (goal - m.opacity) * Math.min(1, dt * 8);
+    m.depthWrite = m.opacity > 0.95;
+  }
 }
 
 // ---------- per-game objects ----------
@@ -391,6 +439,13 @@ function makeTankView(tank) {
 }
 
 function makeObstacleView(o) {
+  const themed = obstacleModel(o);
+  if (themed) {
+    themed.position.set(o.x, 0, o.z);
+    world.add(themed);
+    if (themed.userData.tall) tallViews.push({ x: o.x, z: o.z, mesh: themed.userData.tall });
+    return;
+  }
   const name = o.model ?? (o.type === 'rock' ? 'fuel_tank' : 'wall');
   const obj = spawn(name);
   obj.position.set(o.x, 0, o.z);
@@ -412,7 +467,10 @@ function setupWorld(st) {
   strikeViews = new Map();
   tankViews = new Map();
   syncTankViews();
+  applyTheme(st.map);
+  tallViews = [];
   state.obstacles.forEach(makeObstacleView);
+  world.add(buildDecor(themeId, state.obstacles, TOUCH));
   shellViews = new Map();
   effects = [];
   stats = { shots: 0, hits: 0 };
@@ -432,7 +490,7 @@ function newGame() {
   menuEl.hidden = true; inMenu = false;
   document.body.classList.remove('in-menu');
   setModeLabels(false);
-  setupWorld(createGame(Date.now(), settings.difficulty));
+  setupWorld(createGame(Date.now(), settings.difficulty, settings.map));
   onWaveStart();
   updateHud();
 }
@@ -487,7 +545,7 @@ function onNetMessage(m) {
     document.getElementById('m-code').textContent = m.code || '';
     document.getElementById('m-wait-text').textContent = m.quick ? 'Looking for an opponent…' : 'Room code: tell your friend to JOIN with';
   } else if (m.t === 'error') menuStatus(m.msg, true);
-  else if (m.t === 'start') startNet(m.you);
+  else if (m.t === 'start') startNet(m.you, m.map);
   else if (m.t === 'snap' && net) {
     net.prev = net.snap; net.prevAt = net.snapAt;
     net.snap = m.s; net.snapAt = performance.now();
@@ -505,8 +563,8 @@ function onNetMessage(m) {
     document.body.classList.remove('playing');
   }
 }
-function startNet(you) {
-  const st = createDuel(0);
+function startNet(you, map) {
+  const st = createDuel(0, map);
   const me = st.tanks[you], them = st.tanks[1 - you];
   me.team = 'player';
   them.team = 'enemy'; them.kind = 'trooper'; them.ai = { awake: true };
@@ -957,9 +1015,23 @@ $('p-restart').addEventListener('click', () => { if (net) togglePause(false); el
 $('p-menu').addEventListener('click', () => showMenu());
 $('to-menu').addEventListener('click', () => showMenu());
 $('m-solo').addEventListener('click', () => { audio(); newGame(); });
+// map picker: choosing a map shows it behind the menu straight away
+const mapsEl = $('m-maps');
+for (const id of MAP_IDS) {
+  const b = document.createElement('button');
+  b.className = `map-card m-${id}`; b.dataset.map = id;
+  b.innerHTML = `<span>${MAP_NAMES[id]}</span>`;
+  b.addEventListener('click', () => {
+    settings.map = id; saveSettings(); markMap();
+    if (inMenu && !net) { setupWorld(createGame(Date.now(), settings.difficulty, id)); document.body.classList.remove('playing'); }
+  });
+  mapsEl.append(b);
+}
+function markMap() { mapsEl.querySelectorAll('.map-card').forEach(b => b.classList.toggle('on', b.dataset.map === validMap(settings.map))); }
+markMap();
 $('m-online').addEventListener('click', () => menuPanel('online'));
 $('m-quick').addEventListener('click', () => online({ t: 'quick' }));
-$('m-create').addEventListener('click', () => online({ t: 'create' }));
+$('m-create').addEventListener('click', () => online({ t: 'create', map: settings.map }));
 $('m-join').addEventListener('click', () => {
   const code = $('m-code-in').value.trim().toUpperCase();
   if (code.length !== 4) { menuStatus('Type the 4-letter room code.', true); return; }
@@ -1290,6 +1362,8 @@ function frame(now) {
     camera.position.y += (Math.random() - .5) * shake;
   }
   camera.lookAt(camLook);
+  if (weather) weather.update(realDt, camLook.x, camLook.z);
+  fadeTallCover(realDt);
   sun.position.set(camLook.x - 22, 45, camLook.z + 12);
   sun.target.position.copy(camLook);
 
@@ -1305,7 +1379,6 @@ function frame(now) {
 }
 
 await Promise.all(MODEL_NAMES.map(loadModel));
-buildPerimeter();
 newGame();
 $('loading').remove();
 showMenu();
