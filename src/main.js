@@ -108,6 +108,18 @@ scene.background = new THREE.Color(0xb7c7d3);
 scene.fog = new THREE.Fog(0xb7c7d3, 55, 115);
 
 const camera = new THREE.PerspectiveCamera(38, innerWidth / innerHeight, 0.1, 300);
+const CAM_OFFSET = new THREE.Vector3(0, 32, 25);
+// how much ground the screen shows around the look point (measured once per screen size)
+const view = { side: 25, top: -24, bottom: 14 };
+function measureView() {
+  const cam = camera.clone();
+  cam.position.copy(CAM_OFFSET); cam.lookAt(0, 0, 0); cam.updateMatrixWorld();
+  const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
+  const at = (x, y) => { ray.setFromCamera(new THREE.Vector2(x, y), cam); return ray.ray.intersectPlane(plane, hit) ? hit : null; };
+  view.side = at(1, 0)?.x ?? 25;
+  view.top = at(0, 1)?.z ?? -24;
+  view.bottom = at(0, -1)?.z ?? 14;
+}
 // keep the same side-to-side view on narrow (portrait) screens by widening the lens
 function fitCamera() {
   const aspect = innerWidth / innerHeight;
@@ -115,9 +127,20 @@ function fitCamera() {
   const half = Math.tan(THREE.MathUtils.degToRad(19));
   camera.fov = aspect >= 1.4 ? 38 : Math.min(80, THREE.MathUtils.radToDeg(2 * Math.atan(half * 1.4 / aspect)));
   camera.updateProjectionMatrix();
+  measureView();
 }
 fitCamera();
-const CAM_OFFSET = new THREE.Vector3(0, 32, 25);
+// where the camera should look: follow the tank, but stop at the map edge so the
+// screen shows the arena and not the empty ground outside it. The tank always stays on screen.
+const clampTo = (v, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, v));
+function camFocus(px, pz, out = new THREE.Vector3()) {
+  const M = MAP_HALF + 1;
+  let x = clampTo(px, -M + view.side, M - view.side);
+  x = clampTo(x, px - view.side * 0.5, px + view.side * 0.5);
+  let z = clampTo(pz, -M - view.top, M - view.bottom);
+  z = clampTo(z, pz - view.bottom * 0.45, pz - view.top * 0.35);
+  return out.set(x, 0, z);
+}
 
 scene.add(new THREE.HemisphereLight(0xe8f2ff, 0x40444a, 1.3));
 const sun = new THREE.DirectionalLight(0xfff0dc, 2.8);
@@ -227,6 +250,23 @@ scene.add(ground);
   const outer = new THREE.Mesh(new THREE.PlaneGeometry(240, 240), new THREE.MeshStandardMaterial({ map: t, roughness: 1 }));
   outer.rotation.x = -Math.PI / 2; outer.position.y = -0.03; outer.receiveShadow = true;
   scene.add(outer);
+
+  // dark fade past the arena walls, so the outside reads as "off the map"
+  const N = 512, W = 240, d = document.createElement('canvas'); d.width = d.height = N;
+  const dg = d.getContext('2d'), img = dg.createImageData(N, N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const wx = (i + 0.5) / N * W - W / 2, wz = (j + 0.5) / N * W - W / 2;
+    const out = Math.max(Math.abs(wx), Math.abs(wz)) - (MAP_HALF + 1.4);
+    const k = Math.min(1, Math.max(0, out / 3)), a = k * k * (3 - 2 * k) * 0.94;
+    const o = (j * N + i) * 4;
+    img.data[o] = 22; img.data[o + 1] = 25; img.data[o + 2] = 31; img.data[o + 3] = a * 255;
+  }
+  dg.putImageData(img, 0, 0);
+  const dt = new THREE.CanvasTexture(d); dt.colorSpace = THREE.SRGBColorSpace;
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(W, W),
+    new THREE.MeshBasicMaterial({ map: dt, transparent: true, depthWrite: false, fog: false }));
+  shade.rotation.x = -Math.PI / 2; shade.position.y = -0.015;
+  scene.add(shade);
 }
 
 // ---------- models ----------
@@ -384,7 +424,7 @@ function setupWorld(st) {
   feed.replaceChildren();
   upgradeEl.hidden = true;
   lastStatus = 'playing';
-  camera.position.copy(new THREE.Vector3(state.player.x, 0, state.player.z).add(CAM_OFFSET));
+  camera.position.copy(camFocus(state.player.x, state.player.z).add(CAM_OFFSET));
 }
 
 function newGame() {
@@ -501,7 +541,7 @@ function applyPhase(sn) {
   if (sn.phase === 'countdown') {
     if (was) rebuildTanks();
     const me = sn.tanks[net.you];
-    camera.position.copy(new THREE.Vector3(me.x, 0, me.z).add(CAM_OFFSET));
+    camera.position.copy(camFocus(me.x, me.z).add(CAM_OFFSET));
     bannerEl.innerHTML = `<small>ROUND ${sn.round}</small>GET READY<span>You are BLUE · first to ${DUEL_WINS} rounds wins</span>`;
     bannerEl.classList.remove('boss', 'tips', 'show'); void bannerEl.offsetWidth; bannerEl.classList.add('show');
   }
@@ -1241,7 +1281,7 @@ function frame(now) {
   document.body.classList.toggle('od', s.player.overdriveUntil > s.time);
 
   // camera follows the player, with a little shake
-  camTarget.set(s.player.x, 0, s.player.z).add(CAM_OFFSET);
+  camFocus(s.player.x, s.player.z, camTarget).add(CAM_OFFSET);
   camera.position.lerp(camTarget, 1 - Math.pow(0.002, dt));
   camLook.copy(camera.position).sub(CAM_OFFSET);
   shake = Math.max(0, shake - dt * 2.5);
