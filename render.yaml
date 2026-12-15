@@ -4,6 +4,7 @@ services:
     name: tank-clash
     runtime: node
     plan: free
+    region: singapore   # closest Render region to Sri Lanka: much lower lag in 1v1
     buildCommand: npm ci --omit=dev
     startCommand: npm start
     healthCheckPath: /
